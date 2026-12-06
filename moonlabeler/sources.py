@@ -248,27 +248,40 @@ def download(url, destination, force=False):
     return destination
 
 
-def refresh_catalog(cache, force=True):
+def _usgs_catalog_records(archive):
     import shapefile
 
-    archive = download(USGS_URL, Path(cache) / "moon-nomenclature.zip", force=force)
     with zipfile.ZipFile(archive) as z:
         filename = next(n for n in z.namelist() if n.lower().endswith(".dbf"))
-        reader = shapefile.Reader(dbf=io.BytesIO(z.read(filename)), encoding="utf-8")
-        records = [r.as_dict() for r in reader.iterRecords()]
+        with shapefile.Reader(dbf=io.BytesIO(z.read(filename)), encoding="utf-8") as reader:
+            for row in reader.iterRecords():
+                record = row.as_dict()
+                if record["approval"] == "Adopted by IAU":
+                    fid = record["link"].rstrip("/").rsplit("/", 1)[-1]
+                    yield fid, record
+
+
+def _usgs_naming_details(record):
+    origin = str(record.get("origin") or "").strip()
+    date = re.match(r"^([0-9]{4})(?:[-/]|$)", str(record.get("approvaldt") or ""))
+    year = int(date[1]) if date else 0
+    return {"origin": origin, "approval_year": year or None}
+
+
+def refresh_catalog(cache, force=True):
+    archive = download(USGS_URL, Path(cache) / "moon-nomenclature.zip", force=force)
     features = []
-    for record in records:
-        if record["approval"] != "Adopted by IAU":
-            continue
+    for fid, record in _usgs_catalog_records(archive):
         # Field names are checked against the actual USGS export.
         name = str(record["name"])
-        features.append({"id": record["link"].rstrip("/").rsplit("/", 1)[-1], "name": name,
+        features.append({"id": fid, "name": name,
                          "name_zh": CHINESE.get(name, ""),
                          "lat": float(record["center_lat"]),
                          "lon": (float(record["center_lon"]) + 180) % 360 - 180,
                          "diameter": float(record["diameter"] or 0),
                          "kind": str(record["type"]),
-                         "approved": str(record.get("approval", ""))})
+                         "approved": str(record.get("approval", "")),
+                         **_usgs_naming_details(record)})
     destination = Path(cache) / "catalog.json"
     write_json(destination, {"source": USGS_URL, "downloaded_utc": datetime.now(timezone.utc).isoformat(),
                              "features": features})
@@ -280,6 +293,22 @@ def load_catalog(cache):
         if path.exists():
             return translate_catalog(json.loads(path.read_text(encoding="utf-8"))["features"])
     raise ValueError("缺少地名目录，请先下载 USGS 地名。")
+
+
+@lru_cache(maxsize=2)
+def _bundled_naming_details(data_directory):
+    path = data_directory / "feature_details.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))["features"]
+
+
+def feature_naming_details(feature):
+    """Use the refreshed catalogue when available, or the bundled snapshot for older caches."""
+    if "origin" in feature:
+        return feature["origin"], feature.get("approval_year")
+    details = _bundled_naming_details(PACKAGE_DATA).get(feature["id"], {})
+    return details.get("origin", ""), details.get("approval_year")
 
 
 def write_json(path, data):

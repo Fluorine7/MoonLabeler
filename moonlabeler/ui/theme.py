@@ -67,6 +67,7 @@ QPushButton {{ background: #222c3a; border: 1px solid #333f51; border-radius: 6p
               padding: 6px 12px; color: #cfd9e5; }}
 QPushButton:hover {{ background: #2b3849; border-color: #47596f; color: #eef3f9; }}
 QPushButton:pressed {{ background: #26303f; }}
+QPushButton#featurePickButton:checked {{ background: {SELECT}; border-color: {FOCUS}; color: #eef3f9; }}
 QPushButton:disabled {{ color: {DISABLED_TEXT}; background: #1d2531; border-color: #2a3441; }}
 QPushButton[primary="true"] {{ background: {ACCENT}; border-color: {ACCENT};
                               color: {ACCENT_TEXT}; font-weight: 600; padding: 7px 12px; }}
@@ -165,6 +166,7 @@ QSplitter::handle:hover {{ background: #3d4d66; }}
 
 /* ---- text roles ------------------------------------------------------------- */
 QLabel#title {{ font-size: 15px; font-weight: 700; color: #ecf1f8; }}
+QLabel#featureDetailsName {{ font-size: 22px; font-weight: 700; color: #ecf1f8; }}
 QLabel#subtitle {{ font-size: 11px; color: {TEXT_3}; }}
 QLabel#canvasTitle {{ font-size: 13px; font-weight: 600; color: #e2e9f2; }}
 QLabel#canvasDetails {{ font-size: 12px; color: {TEXT_3}; }}

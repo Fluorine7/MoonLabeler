@@ -1,6 +1,6 @@
 # MoonLabeler
 
-**源码 / Source 0.12.5** · Fluorine Zhu · GPL-3.0-or-later
+**源码 / Source 0.12.7** · Fluorine Zhu · GPL-3.0-or-later
 
 为月面照片配准、编辑地名，并导出 PNG / SVG。
 
@@ -12,12 +12,13 @@ Register lunar photographs, edit terrain labels, and export annotated PNG or SVG
 
 ## 中文
 
-### 0.12.5 更新
+### 近期源码更新
 
-- **月面地形图集**采用蓝青低地、赭色高地、细等高线和斜体地名。在「标注 → 艺术样式」中选用，再点击「重新生成标注」。
-- 软件继续提供约 33 MB 的基础 LOLA 高程。约 133 MB 的全球高程可用独立离线包按需导入。详见[可选离线高程包](README.zh-CN.md#可选离线高程包)。
+- **0.12.7** 改进触控板缩放。双指上下滑动达到一定距离后，画布随滑动距离平滑缩放。
+- **地形介绍**覆盖全部内置地名和着陆点。生成标注后，在「标注」页顶部点「地形介绍」，再点照片上的地名。
+- 加快高程图集生成和图层调节后的标注刷新。繁体中文界面采用台湾常用词。
 
-完整变化见[更新记录](UPDATE_HISTORY.md#0125)，已发布应用的下载入口在[下方](#下载应用--app-downloads)。
+完整变化见[更新记录](UPDATE_HISTORY.md#0127)，0.12.5 应用包下载入口在[下方](#下载应用--app-downloads)。
 
 ### 快速开始
 
@@ -66,12 +67,13 @@ Register lunar photographs, edit terrain labels, and export annotated PNG or SVG
 
 ## English
 
-### New in 0.12.5
+### Recent source updates
 
-- **Lunar relief atlas** uses blue and teal lowlands, ochre uplands, fine contours, and italic labels. Choose it under **Annotation → Art style**, then click **Regenerate annotations**.
-- **Download basic DEM** supplies the usual 33 MB LOLA data. A separate offline pack provides a global 133 MB grid with about 0.95 km spacing.
+- **0.12.7** makes trackpad zoom proportional to the distance of a deliberate two-finger vertical scroll.
+- **Feature details** covers all bundled feature names and landing sites. Generate annotations, click **Feature details** at the top of **Annotation**, then click a label on the photo.
+- Faster relief-atlas generation and annotation updates after layer adjustments. The Traditional Chinese interface uses Taiwanese terminology.
 
-See the [release notes](UPDATE_HISTORY.md#0125). Published app downloads are listed [below](#下载应用--app-downloads).
+See the [release notes](UPDATE_HISTORY.md#0127). Version 0.12.5 app downloads are listed [below](#下载应用--app-downloads).
 
 ### Quick start
 
@@ -81,6 +83,8 @@ See the [release notes](UPDATE_HISTORY.md#0125). Published app downloads are lis
 4. Save a `.moonlabel` project or export PNG/editable SVG at the original dimensions. Share the original photo with the project.
 
 The wheel zooms the canvas or scrolls settings without changing parameter values. Use **Language / 中文** on the right or **Cmd / Ctrl + Shift + L** to switch between English, Simplified Chinese and Traditional Chinese. **Cancel task** in the status bar stops background work.
+
+You can also right-click a label and select **View feature details**, or choose an item in the annotation label list. Feature records include offline naming details and a link to the USGS entry. Landing-site details include the UTC landing date and the NASA source.
 
 ### Features
 

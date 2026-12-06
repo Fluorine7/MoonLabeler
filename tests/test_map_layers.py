@@ -26,7 +26,8 @@ from moonlabeler.app import MainWindow
 from moonlabeler.geometry import Geometry, surface_vectors, unit
 from moonlabeler.map_layers import (photo_coordinates, grid_lines, sample_elevation, colorize_elevation,
                                     MapLayers, ElevationRaster, build_map_layers, legend_rect, contour_lines,
-                                    terminator_segments, GridLine, ContourLine, resolved_contour_interval)
+                                    terminator_segments, GridLine, ContourLine, resolved_contour_interval,
+                                    _visible_segments)
 from moonlabeler.project import Project, export_svg
 from moonlabeler.terrain import ElevationMap
 
@@ -75,6 +76,17 @@ def test_grid_clips_to_cropped_photo_and_visible_hemisphere():
         assert visible.all()
         assert (points[:, 0] >= -1e-8).all() and (points[:, 0] <= 200+1e-8).all()
         assert (points[:, 1] >= -1e-8).all() and (points[:, 1] <= 140+1e-8).all()
+
+
+def test_map_curves_split_at_clipped_excursions_and_invisible_points():
+    points = np.array([[-2., 2.], [2., 2.], [14., 2.], [2., 8.], [7., 8.],
+                       [np.nan, np.nan], [-2., 5.], [12., 5.]])
+    valid = np.isfinite(points).all(axis=1)
+    assert _visible_segments(points, valid, 10, 10) == [
+        [[0., 2.], [2., 2.], [10., 2.]],
+        [[10., 4.], [2., 8.], [7., 8.]],
+        [[0., 5.], [10., 5.]],
+    ]
 
 
 def test_grid_covers_dark_hemisphere_independent_of_solar_geometry():
@@ -351,17 +363,30 @@ def test_art_toggle_preserves_edits_calibration_and_original_pixels(window, tmp_
 
 @pytest.mark.parametrize('style', ('manuscript', 'cyanotype', 'copperplate', 'inkwash', 'redalert'))
 def test_async_elevation_cache_and_png_svg_layer_contract(window, tmp_path, monkeypatch, style):
+    import threading
     from moonlabeler import app as app_module
     win = window
     data = dem()
     dem_path = tmp_path/"test.npz"
     np.savez(dem_path, height_km=data.data, north=data.north, west=data.west, pixels_per_degree=data.ppd)
     win.dem_path = str(dem_path)
-    calls = []
+    calls, grid_builds, color_threads = [], [], []
+
     def sample(p, shape, data, *, image=None):
         calls.append(True)
         return sample_elevation(p, shape, data, max_edge=128)
+
+    def grid(p, shape):
+        grid_builds.append(True)
+        return grid_lines(p, shape)
+
+    def color(raster, project, *, image):
+        color_threads.append(threading.get_ident())
+        return colorize_elevation(raster, project, image=image)
+
     monkeypatch.setattr(app_module, "sample_elevation", sample)
+    monkeypatch.setattr(app_module, "grid_lines", grid)
+    monkeypatch.setattr(app_module, "colorize_elevation", color)
     win.art_style.setCurrentIndex(win.art_style.findData(style))
     win.grid_spacing.setCurrentIndex(win.grid_spacing.findData(30))
     win.elevation_toggle.setChecked(True)
@@ -372,6 +397,8 @@ def test_async_elevation_cache_and_png_svg_layer_contract(window, tmp_path, monk
         time.sleep(.005)  # Let background Python work acquire the GIL.
     assert not win.busy and win.map_layers.elevation is not None and len(calls) == 1
     assert win.map_layer_status.isHidden() and not win.map_layer_status.text()
+    assert len(grid_builds) == 1, "Finishing the DEM must reuse the existing grid geometry"
+    assert len(color_threads) == 1 and color_threads[0] != threading.get_ident()
     items, positions = list(win.annotation_items), [item.pos() for item in win.annotation_items]
     map_items = list(win.map_items)
     with monkeypatch.context() as fast:
@@ -387,6 +414,9 @@ def test_async_elevation_cache_and_png_svg_layer_contract(window, tmp_path, monk
     assert len(calls) == 1 and win.map_items == map_items
     assert win.annotation_items == items and [item.pos() for item in items] == positions
     assert not win.style_pending
+    win.map_light_threshold.setValue(12)
+    win.apply_label_settings()
+    assert win.map_items == map_items and len(grid_builds) == len(color_threads) == 1
     win.elevation_opacity.setValue(60)
     win.elevation_palette.setCurrentIndex(1)
     win.apply_label_settings()

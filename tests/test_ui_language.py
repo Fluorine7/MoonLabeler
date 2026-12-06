@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Fluorine Zhu
 """Traditional Chinese interface: widget texts convert, project values do not."""
 import os
+import tomllib
 
 import pytest
 
@@ -41,7 +42,12 @@ def traditional_window(app, language_state):
 
 
 def test_widgets_show_traditional_text(traditional_window):
+    from moonlabeler.app import ROOT
+
     window = traditional_window
+    with (ROOT / "pyproject.toml").open("rb") as project_file:
+        version = tomllib.load(project_file)["project"]["version"]
+    assert window.windowTitle().startswith(f"MoonLabeler {version} · ")
     assert "月面照片標註" in window.windowTitle()
     assert "正七价的氟离子" in window.windowTitle(), "author's pen name must stay verbatim"
     assert window.identify_button.text() == "自動辨識並標註"

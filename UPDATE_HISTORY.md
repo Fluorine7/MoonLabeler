@@ -2,6 +2,22 @@
 
 [项目主页](README.md) · [中文指南](README.zh-CN.md)
 
+## 0.12.7
+
+2026-12-07
+
+- 修复触控板轻滑导致画布突然缩放的问题。双指上下滑动达到一定距离后，缩放随滑动距离变化，并过滤横滑与惯性尾段。 / Fixed abrupt canvas zoom from small trackpad movements. Zoom follows the distance of a deliberate two-finger vertical scroll and filters horizontal motion and the momentum tail.
+
+## 0.12.6
+
+2026-12-07
+
+- 新增离线地形介绍，覆盖全部内置地名和着陆点。在标注页顶部点“地形介绍”，再点照片上的地名。也可右键地名或从标签列表打开。 / Added offline details for all bundled features and landing sites. Click Feature details at the top of Annotation, then click a label on the photo. You can also use the label’s context menu or the label list.
+- 缩短高程图生成与标注刷新耗时。复用经纬网和已更新的图层，减少地形求交与目镜月缘精校中的重复计算。 / Faster relief maps and annotation updates reuse the grid and live layer changes, and avoid redundant terrain intersections and projections during afocal edge refinement.
+- 繁体中文界面采用更常见的台湾软件用词。 / Traditional Chinese interface text uses common Taiwanese software terminology.
+
+本次为源码更新。 / Source update.
+
 ## 0.12.5
 
 2026-11-19

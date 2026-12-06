@@ -45,28 +45,44 @@ class TerrainView(Geometry):
         last = (d*d-lower*lower)/(d+np.sqrt(np.maximum(lower_disc, 0)))
         last = np.where(lower_disc >= 0, last, d/a)
 
-        def sample(length):
-            vectors = d*self.observer + length[:, None]*rays
+        def coordinates(length, directions):
+            vectors = d*self.observer + length[:, None]*directions
             radius = np.linalg.norm(vectors, axis=1)
             lat = np.degrees(np.arcsin(np.clip(vectors[:, 2]/radius, -1, 1)))
             lon = np.degrees(np.arctan2(vectors[:, 1], vectors[:, 0]))
-            height = self.dem.sample(lat, lon)
-            return lat, lon, radius-1-height/MOON_RADIUS_KM
+            return lat, lon, radius
 
-        near, far, previous = first.copy(), last.copy(), first.copy()
-        found = np.zeros(len(indices), bool)
-        for fraction in np.linspace(0, 1, 33)[1:]:
-            current = first + (last-first)*fraction
-            crossed = (sample(current)[2] <= 0) & ~found
-            near[crossed], far[crossed] = previous[crossed], current[crossed]
-            found |= crossed
-            previous = current
+        def residual(length, directions):
+            lat, lon, radius = coordinates(length, directions)
+            return radius-1-self.dem.sample(lat, lon)/MOON_RADIUS_KM
+
+        near, far = np.empty_like(first), np.empty_like(first)
+        span = last-first
+        pending = np.arange(len(indices))
+        # Walk the same 32 samples in distance order. Later samples cannot
+        # affect the first crossing once a ray has its bracket.
+        for step in range(1, 33):
+            current = first[pending] + span[pending]*(step/32)
+            crossed = residual(current, rays[pending]) <= 0
+            if crossed.any():
+                hit = pending[crossed]
+                near[hit] = first[hit] + span[hit]*((step-1)/32)
+                far[hit] = current[crossed]
+                pending = pending[~crossed]
+                if not pending.size:
+                    break
+
+        found = np.ones(len(indices), bool)
+        found[pending] = False
+        valid[indices] = found
+        if not found.any():
+            return latitude, longitude, valid
+        rays, near, far = rays[found], near[found], far[found]
         for _ in range(10):
             middle = (near+far)/2
-            residual = sample(middle)[2]
-            near = np.where(residual > 0, middle, near)
-            far = np.where(residual <= 0, middle, far)
-        lat, lon, _ = sample((near+far)/2)
-        valid[indices] = found
-        latitude[indices[found]], longitude[indices[found]] = lat[found], lon[found]
+            delta = residual(middle, rays)
+            near = np.where(delta > 0, middle, near)
+            far = np.where(delta <= 0, middle, far)
+        lat, lon, _ = coordinates((near+far)/2, rays)
+        latitude[indices[found]], longitude[indices[found]] = lat, lon
         return latitude, longitude, valid

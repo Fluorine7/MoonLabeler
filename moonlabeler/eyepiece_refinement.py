@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 
 from ._opencv import cv2
-from .eyepiece import _predict, _radial, _limb_check, undistort_points
+from .eyepiece import _predict, _project_coordinates, _radial, _limb_check, undistort_points
 from .geometry import surface_vectors
 from .identification import IdentificationError
 from .pose_refinement import shifted_geometry
@@ -132,9 +132,13 @@ def _fit(initial, coordinates, target, geometry, sign, scale, center, rim, neare
     eye = np.eye(len(params))*1e-5
     importance = np.r_[np.ones(len(target)), np.full(len(rim), .25)]
     damping = .001
+    signed_rim = rim*[sign, 1]
 
-    def predict(p):
-        return np.vstack((_predict(p, coordinates, geometry, sign), _radial(p, rim*[sign, 1])))
+    def project(p):
+        return _project_coordinates(coordinates, geometry, p[7:9], sign)
+
+    def predict(p, projected):
+        return np.vstack((_radial(p, projected), _radial(p, signed_rim)))
 
     def targets(predicted):
         return np.vstack((target, (nearest(predicted[len(target):]*scale+center)-center)/scale))
@@ -142,14 +146,22 @@ def _fit(initial, coordinates, target, geometry, sign, scale, center, rim, neare
     def loss(errors):
         return np.sum(importance*np.where(errors < 3, errors**2, 6*errors-9))
 
+    check_cancelled()
+    projected = project(params)
     for _ in range(80):
         check_cancelled()
-        predicted = predict(params)
+        predicted = predict(params, projected)
         observed = targets(predicted)
         residual = (predicted-observed).ravel()
         errors = np.linalg.norm(predicted-observed, axis=1)*scale
         weights = np.repeat(importance*np.minimum(1, 3/np.maximum(errors, 1e-8)), 2)
-        jacobian = np.column_stack([((predict(params+row)-predicted)/1e-5).ravel() for row in eye])
+        derivatives = []
+        for index, row in enumerate(eye):
+            perturbed = params+row
+            # Only the two view offsets change the spherical projection.
+            points = project(perturbed) if index in (7, 8) else projected
+            derivatives.append(((predict(perturbed, points)-predicted)/1e-5).ravel())
+        jacobian = np.column_stack(derivatives)
         normal = jacobian.T @ (weights[:, None]*jacobian)
         delta = np.linalg.solve(normal+damping*np.diag(np.maximum(np.diag(normal), 1e-8)),
                                 jacobian.T @ (weights*residual))
@@ -158,9 +170,10 @@ def _fit(initial, coordinates, target, geometry, sign, scale, center, rim, neare
         trial[5:7] = np.clip(trial[5:7], -.7, .7)
         trial[7:9] = np.clip(trial[7:9], -1.25, 1.25)
         trial[9] = np.clip(trial[9], -.3, .3)
-        updated = predict(trial)
+        trial_projected = project(trial)
+        updated = predict(trial, trial_projected)
         if loss(np.linalg.norm(updated-targets(updated), axis=1)*scale) < loss(errors):
-            params = trial
+            params, projected = trial, trial_projected
             damping = max(1e-8, damping/3)
             if np.linalg.norm(delta) < 1e-7:
                 break

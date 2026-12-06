@@ -87,9 +87,13 @@ def _radial(params, points):
     return camera+delta*radial
 
 
+def _project_coordinates(coordinates, geometry, view_offset, sign):
+    points = shifted_geometry(geometry, view_offset).project(coordinates[:, 0], coordinates[:, 1])[0]
+    return points*[sign, 1]
+
+
 def _predict(params, coordinates, geometry, sign):
-    points = shifted_geometry(geometry, params[7:9]).project(coordinates[:, 0], coordinates[:, 1])[0]
-    return _radial(params, points*[sign, 1])
+    return _radial(params, _project_coordinates(coordinates, geometry, params[7:9], sign))
 
 
 def _fit(initial, coordinates, target, geometry, sign, scale):

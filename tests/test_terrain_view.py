@@ -40,3 +40,19 @@ def test_relief_intersection_rejects_off_surface_and_missing_dem():
     view = TerrainView.from_geometry(geometry, SimpleNamespace(sample=lambda lat, lon: np.full(np.broadcast(lat, lon).shape, np.nan)))
     lat, lon, visible = view.unproject(np.array([[0., 0.], [1.1, 0.], [np.nan, 0.]]))
     assert not visible.any() and np.isnan(lat).all() and np.isnan(lon).all()
+
+
+def test_relief_intersection_stops_sampling_rays_after_bracketing_them():
+    geometry = Geometry(np.array([1., 0, 0]), np.array([0., 1, 0]),
+                        np.array([0., 0, 1]), np.array([1., 0, 0]), 384400., 'test')
+    batch_sizes = []
+
+    def sample(lat, lon):
+        batch_sizes.append(len(lon))
+        return np.where(lon < 0, 8., -8.)
+
+    view = TerrainView.from_geometry(geometry, SimpleNamespace(sample=sample))
+    lat, lon, visible = view.unproject([[-.2, 0.], [.2, 0.]])
+    assert visible.all() and np.allclose(lat, 0.) and lon[0] < 0 < lon[1]
+    assert 1 in batch_sizes
+    assert sum(batch_sizes) < 32*2
