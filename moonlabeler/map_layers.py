@@ -247,8 +247,9 @@ def contour_lines(raster, project, shape):
              5: ((0, 1), (2, 3)), 6: ((0, 2),), 7: ((3, 2),),
              8: ((2, 3),), 9: ((0, 2),), 10: ((0, 3), (1, 2)),
              11: ((1, 2),), 12: ((1, 3),), 13: ((0, 1),), 14: ((0, 3),)}
-    offsets = ((0, 0), (1, 0), (1, 1), (0, 1))
-    scale = np.array([shape[1]/columns, shape[0]/rows])
+    # Start and direction of each edge, in the same order as edge_corners.
+    edge_geometry = ((0, 0, 1, 0), (1, 0, 0, 1), (0, 1, 1, 0), (0, 0, 0, 1))
+    scale_x, scale_y = shape[1]/columns, shape[0]/rows
     result = []
     for index in range(first, last+1):
         level = index*interval
@@ -267,14 +268,16 @@ def contour_lines(raster, project, shape):
                    rows*(columns-1)+row*columns+column+1,
                    (row+1)*(columns-1)+column,
                    rows*(columns-1)+row*columns+column)
+            center_x, center_y = column+.5, row+.5
             for a, b in connections:
                 for edge in (a, b):
                     identity = ids[edge]
                     if identity not in coordinates:
                         c, d = edge_corners[edge]
-                        fraction = (level-value[c])/(value[d]-value[c])
-                        point = np.array(offsets[c])+fraction*(np.array(offsets[d])-offsets[c])
-                        coordinates[identity] = (point+[column+.5, row+.5])*scale
+                        fraction = float((level-value[c])/(value[d]-value[c]))
+                        x0, y0, dx, dy = edge_geometry[edge]
+                        coordinates[identity] = ((x0+fraction*dx+center_x)*scale_x,
+                                                 (y0+fraction*dy+center_y)*scale_y)
                 pairs.append((ids[a], ids[b]))
         segments = _join_contour_edges(pairs, coordinates)
         if project.art_style in ("topographic", "redalert"):
@@ -412,43 +415,34 @@ def photo_lightness(project, image, *, max_edge=512):
     return PhotoLightness(smooth, threshold, (h, w))
 
 
-def _clip_segment(a, b, width, height):
-    """Liang–Barsky clipping also retains segments crossing a cropped photo."""
-    delta = b-a
-    low, high = 0., 1.
-    for p, q in ((-delta[0], a[0]), (delta[0], width-a[0]),
-                 (-delta[1], a[1]), (delta[1], height-a[1])):
-        if abs(p) < 1e-12:
-            if q < 0:
-                return None
-        elif p < 0:
-            low = max(low, q/p)
-        else:
-            high = min(high, q/p)
-        if low > high:
-            return None
-    return a+low*delta, a+high*delta
-
-
 def _visible_segments(points, valid, width, height):
-    segments, current = [], []
-    for i in range(len(points)-1):
-        clipped = _clip_segment(points[i], points[i+1], width, height) if valid[i] and valid[i+1] else None
-        if clipped is None:
-            if len(current) > 1:
-                segments.append(current)
-            current = []
-            continue
-        a, b = clipped
-        if current and np.linalg.norm(a-current[-1]) > 1e-5:
-            segments.append(current)
-            current = []
-        if not current:
-            current.append(a.tolist())
-        current.append(b.tolist())
-    if len(current) > 1:
-        segments.append(current)
-    return segments
+    """Clip visible edges with Liang–Barsky, then rebuild continuous paths."""
+    edges = np.flatnonzero(valid[:-1] & valid[1:])
+    starts = points[edges]
+    delta = points[edges+1]-starts
+    x, y = starts.T
+    dx, dy = delta.T
+    low, high = np.zeros(len(edges)), np.ones(len(edges))
+    intersects = np.ones(len(edges), bool)
+    for direction, distance in ((-dx, x), (dx, width-x), (-dy, y), (dy, height-y)):
+        parallel = abs(direction) < 1e-12
+        intersects &= ~(parallel & (distance < 0))
+        crossing = np.divide(distance, direction, out=np.zeros(len(edges)), where=~parallel)
+        entering = (direction < 0) & ~parallel
+        leaving = (direction > 0) & ~parallel
+        low[entering] = np.maximum(low[entering], crossing[entering])
+        high[leaving] = np.minimum(high[leaving], crossing[leaving])
+    keep = intersects & (low <= high)
+    if not keep.any():
+        return []
+    origins, steps = starts[keep], delta[keep]
+    entry_points = origins + low[keep, None]*steps
+    exit_points = origins + high[keep, None]*steps
+    # A clipped excursion can disconnect even two consecutive visible edges.
+    discontinuous = (np.diff(edges[keep]) != 1) | (np.linalg.norm(entry_points[1:]-exit_points[:-1], axis=1) > 1e-5)
+    breaks = [0, *(np.flatnonzero(discontinuous)+1), len(entry_points)]
+    return [[entry_points[first].tolist(), *exit_points[first:last].tolist()]
+            for first, last in zip(breaks, breaks[1:])]
 
 
 def grid_lines(project, shape):

@@ -75,6 +75,34 @@ def test_ordinary_successes_do_not_load_terrain_or_prepare_more_photo_features(m
     assert module.refine_eyepiece_edges(None, None, None, None, result, '/unused') is result
 
 
+def test_edge_fit_reuses_the_projection_for_camera_only_derivatives(monkeypatch):
+    from moonlabeler.eyepiece import _predict
+    from moonlabeler.eyepiece_refinement import _fit
+    from moonlabeler.geometry import Geometry
+
+    geometry = Geometry(np.array([1., 0, 0]), np.array([0., 1, 0]),
+                        np.array([0., 0, 1]), np.array([1., 0, 0]), 384400., 'test')
+    initial = np.array([1., 0., 0., 0., .2, 0., 0., .1, -.08, -.04])
+    coordinates = np.array([[20., -30.], [-25., 15.], [35., 10.], [-40., 20.]])
+    target = _predict(initial, coordinates, geometry, 1)
+    rim = np.array([[1., 0.], [0., 1.], [-1., 0.], [0., -1.]])
+    projections, limb_queries = [], []
+    project = Geometry.project
+
+    def count_projection(view, *args):
+        projections.append(True)
+        return project(view, *args)
+
+    def nearest(points):
+        limb_queries.append(True)
+        return points
+
+    monkeypatch.setattr(Geometry, 'project', count_projection)
+    fitted = _fit(initial, coordinates, target, geometry, 1, 1., np.zeros(2), rim, nearest)
+    assert fitted == pytest.approx(initial)
+    assert 0 < len(projections) <= 2*len(limb_queries)
+
+
 def test_cancelled_edge_refinement_does_not_start_a_download(monkeypatch):
     from threading import Event
     from types import SimpleNamespace

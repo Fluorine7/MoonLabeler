@@ -4,7 +4,7 @@ import os
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import pytest
 from PySide6.QtCore import Qt, QPoint, QPointF, QEvent
-from PySide6.QtGui import QFocusEvent, QMouseEvent
+from PySide6.QtGui import QFocusEvent, QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 from moonlabeler.app import Canvas, Annotation
@@ -15,6 +15,7 @@ from moonlabeler.ui.map_layers import ElevationLegend
 CTRL = Qt.KeyboardModifier.ControlModifier  # Qt maps this to Command on macOS.
 NONE = Qt.KeyboardModifier.NoModifier
 LEFT = Qt.MouseButton.LeftButton
+SCROLL = Qt.ScrollPhase
 
 @pytest.fixture(params=[(zoom, style) for style in ART_STYLES for zoom in (1., 2.)])
 def view(request):
@@ -45,6 +46,90 @@ def mouse(canvas, kind, pos, modifiers=NONE):
     QApplication.sendEvent(canvas.viewport(), event)
 
 
+@pytest.fixture
+def zoom_canvas():
+    app = QApplication.instance() or QApplication([])
+    canvas = Canvas()
+    canvas.resize(600, 450)
+    canvas.setSceneRect(0, 0, 3098, 2250)
+    yield canvas
+    canvas.close()
+
+
+def wheel(canvas, *, pixels=(0, 0), angle=(0, 0), phase=SCROLL.NoScrollPhase, pos=None,
+          source=Qt.MouseEventSource.MouseEventNotSynthesized, timestamp=0):
+    viewport = canvas.viewport()
+    pos = viewport.rect().center() if pos is None else pos
+    event = QWheelEvent(QPointF(pos), QPointF(viewport.mapToGlobal(pos)),
+                        QPoint(*pixels), QPoint(*angle), Qt.MouseButton.NoButton, NONE, phase, False, source)
+    event.setTimestamp(timestamp)
+    QApplication.sendEvent(viewport, event)
+
+
+@pytest.mark.parametrize('pixels, angle, phase', [
+    ((0, -1), (0, -2), SCROLL.ScrollUpdate),
+    ((0, 1), (0, 0), SCROLL.NoScrollPhase),
+    ((26, 2), (52, 4), SCROLL.ScrollUpdate),
+    ((0, 0), (0, 0), SCROLL.ScrollBegin),
+    ((0, 0), (0, 0), SCROLL.ScrollEnd),
+    ((0, -60), (0, -120), SCROLL.ScrollMomentum),
+])
+def test_incidental_trackpad_events_leave_canvas_scale_alone(zoom_canvas, pixels, angle, phase):
+    before = zoom_canvas.transform()
+    wheel(zoom_canvas, pixels=pixels, angle=angle, phase=phase)
+    assert zoom_canvas.transform() == before
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_trackpad_zoom_depends_on_distance_and_stops_on_release(zoom_canvas, direction):
+    def scroll(chunks):
+        wheel(zoom_canvas, phase=SCROLL.ScrollBegin)
+        for distance in chunks:
+            wheel(zoom_canvas, pixels=(0, direction * distance), phase=SCROLL.ScrollUpdate)
+        reached = zoom_canvas.transform().m11()
+        wheel(zoom_canvas, pixels=(0, direction * 80), phase=SCROLL.ScrollMomentum)
+        wheel(zoom_canvas, phase=SCROLL.ScrollEnd)
+        assert zoom_canvas.transform().m11() == reached
+        return reached
+
+    fine = scroll([2] * 30)
+    assert 1.02 < fine ** direction < 1.18
+    wheel(zoom_canvas, phase=SCROLL.ScrollBegin)
+    for _ in range(3):
+        wheel(zoom_canvas, pixels=(0, direction * 2), phase=SCROLL.ScrollUpdate)
+    wheel(zoom_canvas, phase=SCROLL.ScrollEnd)
+    assert zoom_canvas.transform().m11() == fine
+
+    zoom_canvas.resetTransform()
+    assert scroll([30, 30]) == pytest.approx(fine)
+
+
+def test_mouse_wheel_keeps_its_zoom_steps(zoom_canvas):
+    wheel(zoom_canvas, pixels=(0, 2), angle=(0, 120))
+    assert zoom_canvas.transform().m11() == pytest.approx(1.2)
+    wheel(zoom_canvas, angle=(0, -120))
+    assert zoom_canvas.transform().isIdentity()
+    wheel(zoom_canvas, angle=(120, 0))
+    assert zoom_canvas.transform().isIdentity()
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_small_wheel_deltas_without_pixel_data_zoom_proportionally(zoom_canvas, direction):
+    # Windows can deliver high-resolution scrolling as a fraction of one wheel notch.
+    for _ in range(2):
+        wheel(zoom_canvas, angle=(0, 15 * direction))
+    assert zoom_canvas.transform().m11() == pytest.approx(1.2 ** (direction / 4))
+
+
+def test_precise_input_without_gesture_phases_restarts_after_idle(zoom_canvas):
+    source = Qt.MouseEventSource.MouseEventSynthesizedBySystem
+    for timestamp in (100, 500, 900):
+        wheel(zoom_canvas, pixels=(0, 6), angle=(0, 12), source=source, timestamp=timestamp)
+        assert zoom_canvas.transform().isIdentity()
+    wheel(zoom_canvas, pixels=(0, 8), angle=(0, 16), source=source, timestamp=910)
+    assert 1 < zoom_canvas.transform().m11() < 1.02
+
+
 @pytest.fixture(params=[.5, 2.])
 def legend_view(request):
     application = QApplication.instance() or QApplication([])
@@ -64,7 +149,6 @@ def legend_view(request):
 
 
 def test_ordinary_drag_and_wheel_over_legend_only_navigate(legend_view):
-    from PySide6.QtGui import QWheelEvent
     canvas, legend, project, moves = legend_view
     start = point(canvas, legend)
     original = legend.pos()
@@ -76,10 +160,7 @@ def test_ordinary_drag_and_wheel_over_legend_only_navigate(legend_view):
     assert legend.pos() == original and project.legend_position == [800., 680.] and not moves
     start = point(canvas, legend)
     scale = canvas.transform().m11()
-    wheel = QWheelEvent(QPointF(start), QPointF(canvas.viewport().mapToGlobal(start)),
-                        QPoint(), QPoint(0, 120), Qt.MouseButton.NoButton,
-                        NONE, Qt.ScrollPhase.NoScrollPhase, False)
-    QApplication.sendEvent(canvas.viewport(), wheel)
+    wheel(canvas, angle=(0, 120), pos=start)
     assert canvas.transform().m11() > scale
     assert legend.pos() == original and not moves
 

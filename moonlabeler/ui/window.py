@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QListView, QTabWidget, QSizePolicy, QSlider,
 )
 from .capture import CaptureField
-from .feature_types import FeatureTypeSelector
+from .feature_types import FeatureTypeSelector, feature_type_labels
 from ..project import LANGUAGE_CHOICES
 from ..map_layers import CONTOUR_INTERVALS
 from ..annotation_style import ART_PRESETS
@@ -923,7 +923,15 @@ class WindowUiMixin:
         self.generate_labels_button.setProperty("primary", True)
         self.generate_labels_button.setToolTip(tr("应用本页的标注与地图设置，保留手工修改的名称和位置。"))
         self.generate_labels_button.clicked.connect(self.apply_label_settings)
-        annotation_actions.addWidget(self.generate_labels_button)
+        self.feature_pick_button = QPushButton(tr("地形介绍"))
+        self.feature_pick_button.setObjectName("featurePickButton")
+        self.feature_pick_button.setCheckable(True)
+        self.feature_pick_button.setToolTip(tr("点击后，在照片上点一个地名标注。"))
+        self.feature_pick_button.toggled.connect(self.toggle_feature_pick)
+        action_row = QHBoxLayout()
+        action_row.addWidget(self.generate_labels_button, 1)
+        action_row.addWidget(self.feature_pick_button)
+        annotation_actions.addLayout(action_row)
         self.follow_feature_paths = QCheckBox(tr("沿地形排列名称"))
         self.follow_feature_paths.setChecked(self.project.follow_feature_paths)
         self.follow_feature_paths.setToolTip(tr("月溪、山脉等沿地形走向排字，普通与艺术样式共用。路径过短、弯折过急或资料不足时保留普通标注；字号最多缩小 35%。修改后点击重新生成标注。"))
@@ -1030,26 +1038,7 @@ class WindowUiMixin:
         # ---- 筛选
         form = self.ui_form()
         filter_box.addLayout(form)
-        kind_labels = {
-            "Albedo Feature": tr("反照率特征"),
-            "Astronaut-named features": tr("宇航员命名地形"),
-            "Catena": tr("坑链"),
-            "Crater": tr("环形山"),
-            "Dorsum": tr("月脊"),
-            "Lacus": tr("月湖"),
-            "Mare": tr("月海"),
-            "Mons": tr("山与山脉"),
-            "Oceanus": tr("月洋"),
-            "Palus": tr("月沼"),
-            "Planitia": tr("平原"),
-            "Promontorium": tr("月岬"),
-            "Rima": tr("月溪"),
-            "Rupes": tr("月崖"),
-            "Satellite Feature": tr("附属地形"),
-            "Sinus": tr("月湾"),
-            "Statio": tr("着陆基地"),
-            "Vallis": tr("月谷"),
-        }
+        kind_labels = feature_type_labels()
         self.kind = FeatureTypeSelector([(kind, kind_labels.get(kind.split(",")[0], kind))
                                          for kind in sorted(set(f["kind"] for f in self.catalog))])
         self.kind.selectionChanged.connect(self.style_changed)
@@ -1220,9 +1209,15 @@ class WindowUiMixin:
         reflow.clicked.connect(self.reflow_labels)
         self.names = QListWidget()
         self.names.itemChanged.connect(self.label_visibility_changed)
-        self.names.itemDoubleClicked.connect(lambda item: self.edit_label(self.catalog_by_id[item.data(Qt.ItemDataRole.UserRole)]))
+        self.names.itemDoubleClicked.connect(self.edit_listed_annotation)
         self.names.setMinimumHeight(170)
         apply_box.addWidget(self.names, 1)
+        self.feature_details_button = QPushButton(tr("查看地形介绍"))
+        self.feature_details_button.setEnabled(False)
+        self.feature_details_button.clicked.connect(self.show_selected_feature_details)
+        self.names.itemSelectionChanged.connect(
+            lambda: self.feature_details_button.setEnabled(bool(self.names.selectedItems())))
+        apply_box.addWidget(self.feature_details_button)
         restore = QPushButton(tr("重置手工编辑"))
         restore.setToolTip(tr("恢复地名、默认位置和可见性，清除手工编辑。"))
         restore.clicked.connect(self.reset_labels)

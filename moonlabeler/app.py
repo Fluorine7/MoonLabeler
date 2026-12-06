@@ -16,7 +16,7 @@ import sys
 import traceback
 
 import numpy as np
-from PySide6.QtCore import Qt, QPointF, QRectF, QDateTime, QObject, Signal, QRunnable, QThreadPool, QTimer, QSettings
+from PySide6.QtCore import Qt, QPoint, QPointF, QRectF, QDateTime, QObject, Signal, QRunnable, QThreadPool, QTimer, QSettings
 from PySide6.QtGui import QColor, QFont, QImage, QPixmap, QPixmapCache, QPainter, QPen, QPainterPath, QPainterPathStroker, QTransform
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QVBoxLayout, QHBoxLayout,
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel,
     QFileDialog, QMessageBox, QTableWidgetItem,
     QListWidgetItem, QInputDialog,
-    QDialog,
+    QDialog, QMenu,
 )
 
 from . import __version__
@@ -50,6 +50,7 @@ from .map_layers import (MapLayers, grid_lines, sample_elevation, colorize_eleva
                          elevation_legend_enabled, photo_lightness)
 from .ui.compute import ComputeDialog
 from .ui.color import ColorDialog
+from .ui.feature_details import FeatureDetailsDialog
 from .tasks import TaskCancelled, cancellable_task, check_cancelled
 from .restart import RestartHandoff, READY_ENV, acknowledge_startup
 from . import compute
@@ -63,7 +64,7 @@ from .terrain_refinement import refine_crater_identification
 from .annotation_relief import prepare_annotation_relief
 from .geometry import compute_geometry, MOON_RADIUS_KM
 from .layout import LabelBox, arrange_labels, leader_segment
-from .landing_sites import is_landing_site, landing_marker_radius
+from .landing_sites import is_landing_site, landing_marker_radius, landing_sites
 from .project import Project, export_svg, DEFAULT_FONT_PERCENT, font_tier_percentages, label_font_families
 from .terrain_rims import prepare_project_rims
 from .registration import calibration_report, transform_points, auto_register
@@ -136,6 +137,11 @@ class Worker(QRunnable):
 class Canvas(QGraphicsView):
     point_clicked = Signal(float, float)
     image_dropped = Signal(str)
+    annotation_menu_requested = Signal(object, QPoint)
+    annotation_chosen = Signal(object)
+
+    _TRACKPAD_START_PIXELS = 12
+    _TRACKPAD_IDLE_MS = 180
 
     def __init__(self):
         super().__init__()
@@ -146,6 +152,10 @@ class Canvas(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setAcceptDrops(True)
         self.picking = False
+        self.picking_annotation = False
+        self._annotation_press = None
+        self._trackpad_scroll_pixels = 0.0
+        self._trackpad_scroll_time = None
         QPixmapCache.setCacheLimit(max(QPixmapCache.cacheLimit(), 64*1024))
         self._text_worker = None
         self._text_cancel = None
@@ -269,19 +279,103 @@ class Canvas(QGraphicsView):
         self.update_text_caches()
 
     def wheelEvent(self, event):
-        factor = 1.2 if event.angleDelta().y() > 0 else 1 / 1.2
+        event.accept()
+        phase = event.phase()
+        if phase in (Qt.ScrollPhase.ScrollEnd, Qt.ScrollPhase.ScrollMomentum):
+            self._trackpad_scroll_time = None
+            return
+
+        pixels, angle = event.pixelDelta(), event.angleDelta()
+        # Cocoa supplies pixel deltas even for ordinary wheels. It marks precise
+        # scrolling with a gesture phase or a system-synthesized wheel event.
+        precise = (phase != Qt.ScrollPhase.NoScrollPhase
+                   or event.source() == Qt.MouseEventSource.MouseEventSynthesizedBySystem
+                   or (angle.isNull() and not pixels.isNull()))
+        if precise:
+            steps = self._trackpad_zoom_steps(event, pixels, angle)
+        else:
+            self._trackpad_scroll_time = None
+            steps = angle.y() / 120
+        if not steps:
+            return
+
+        factor = 1.2 ** steps
         current = self.transform().m11()
         if 0.01 < current * factor < 30:
+            self._annotation_press = None
             self.scale(factor, factor)
-        event.accept()
+
+    def _trackpad_zoom_steps(self, event, pixels, angle):
+        timestamp = event.timestamp()
+        previous = self._trackpad_scroll_time
+        if (event.phase() == Qt.ScrollPhase.ScrollBegin or previous is None
+                or not 0 <= timestamp - previous <= self._TRACKPAD_IDLE_MS):
+            self._trackpad_scroll_pixels = 0.0
+        self._trackpad_scroll_time = timestamp
+
+        if pixels.isNull():
+            # Cocoa stores two angle units per pixel, including subpixel motion.
+            horizontal, vertical = angle.x() / 2, angle.y() / 2
+        else:
+            horizontal, vertical = pixels.x(), pixels.y()
+        if abs(vertical) <= abs(horizontal):
+            return 0
+
+        if self._trackpad_scroll_pixels is not None:
+            distance = self._trackpad_scroll_pixels + vertical
+            if abs(distance) <= self._TRACKPAD_START_PIXELS:
+                self._trackpad_scroll_pixels = distance
+                return 0
+            vertical = math.copysign(abs(distance) - self._TRACKPAD_START_PIXELS, distance)
+            self._trackpad_scroll_pixels = None
+        return vertical / 120
 
     def mousePressEvent(self, event):
-        if self.picking and event.button() == Qt.MouseButton.LeftButton:
+        self._annotation_press = None
+        button = event.button()
+        if self.picking and button == Qt.MouseButton.LeftButton:
             point = self.mapToScene(event.position().toPoint())
             self.point_clicked.emit(point.x(), point.y())
             event.accept()
-        else:
-            super().mousePressEvent(event)
+            return
+        choose = (self.picking_annotation and button == Qt.MouseButton.LeftButton
+                  and event.modifiers() == Qt.KeyboardModifier.NoModifier)
+        if not self.picking and (button == Qt.MouseButton.RightButton or choose):
+            self._annotation_press = (button, event.position().toPoint())
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._annotation_press is not None:
+            _, start = self._annotation_press
+            if (event.position().toPoint()-start).manhattanLength() >= QApplication.startDragDistance():
+                self._annotation_press = None
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        press, self._annotation_press = self._annotation_press, None
+        super().mouseReleaseEvent(event)
+        if press is None or event.button() != press[0]:
+            return
+        _, start = press
+        point = event.position().toPoint()
+        if (point-start).manhattanLength() >= QApplication.startDragDistance():
+            return
+        annotation = self.annotation_at(point)
+        if annotation is None or (point != start and self.annotation_at(start) is not annotation):
+            return
+        # Both secondary clicks and the explicit picker require a completed click.
+        if event.button() == Qt.MouseButton.RightButton:
+            self.annotation_menu_requested.emit(annotation.feature, event.globalPosition().toPoint())
+        elif self.picking_annotation and event.modifiers() == Qt.KeyboardModifier.NoModifier:
+            self.annotation_chosen.emit(annotation.feature)
+
+    def annotation_at(self, position):
+        return next((item for item in self.items(position)
+                     if isinstance(item, Annotation) and item.effectiveOpacity() > 0), None)
+
+    def set_annotation_picking(self, enabled):
+        self.picking_annotation = enabled
+        self._annotation_press = None
 
     def cancel_label_drag(self):
         scene = self.scene()
@@ -295,6 +389,7 @@ class Canvas(QGraphicsView):
         super().keyReleaseEvent(event)
 
     def focusOutEvent(self, event):
+        self._annotation_press = None
         self.cancel_label_drag()
         super().focusOutEvent(event)
 
@@ -306,7 +401,8 @@ class Canvas(QGraphicsView):
         # Plain presses on labels pass through to hand-panning. Keep explicit
         # double-click editing even though those presses don't grab the item.
         item = self.itemAt(event.position().toPoint())
-        if not self.picking and event.button() == Qt.MouseButton.LeftButton and isinstance(item, Annotation):
+        if (not self.picking and not self.picking_annotation and
+                event.button() == Qt.MouseButton.LeftButton and isinstance(item, Annotation)):
             item.edit(item.feature)
             event.accept()
         else:
@@ -475,7 +571,7 @@ class Annotation(ModifierDragItem):
         self._preview_key = QPixmapCache.Key()
         self._fallback_preview = QPixmap()
         self._export_mode = False
-        self.setToolTip(trf("{hint} · 双击编辑文字", hint=label_drag_hint()))
+        self.setToolTip(trf("{hint} · 双击编辑文字", hint=label_drag_hint()) + "\n" + tr("右键查看地形介绍"))
         self.setZValue(20)
         self.line = QGraphicsLineItem()
         self.line.setPen(QPen(QColor(self.appearance.line), max(1.2, self.font_size*.035)))
@@ -806,6 +902,7 @@ class MainWindow(WindowUiMixin, QMainWindow):
         self.catalog_by_id = {f["id"]: f for f in self.catalog}
         self.annotation_items = []
         self.annotation_group = None
+        self.feature_details_dialog = None
         self.auto_omitted = set()
         self.map_items = []
         self.overview_item = None
@@ -854,6 +951,8 @@ class MainWindow(WindowUiMixin, QMainWindow):
         self._recognition_mask = None
         self.canvas.point_clicked.connect(self.canvas_point_clicked)
         self.canvas.image_dropped.connect(self.open_image)
+        self.canvas.annotation_menu_requested.connect(self.show_annotation_menu)
+        self.canvas.annotation_chosen.connect(self.show_feature_details)
         self.build_toolbar()
         self.build_sidebar()
         self.cancel_task_button = QPushButton(tr('中止当前任务'))
@@ -941,6 +1040,8 @@ class MainWindow(WindowUiMixin, QMainWindow):
         self.update_mask_controls()
 
     def update_annotation_preview(self, visible):
+        if not visible:
+            self.cancel_feature_pick()
         if self.annotation_group is not None:
             self.annotation_group.setVisible(visible)
             if visible:
@@ -1347,6 +1448,7 @@ class MainWindow(WindowUiMixin, QMainWindow):
     def run_background(self, title, function, success, failure=None, *, allow_canvas=False):
         if self.busy:
             return
+        self.cancel_feature_pick()
         self.busy = True
         self.sidebar.setEnabled(False)
         self.toolbar.setEnabled(False)
@@ -1549,6 +1651,8 @@ class MainWindow(WindowUiMixin, QMainWindow):
     def set_image(self, image, *, display_image=None):
         if display_image is None:
             display_image = display_srgb(image, self.project.image_path)
+        if self.feature_details_dialog is not None:
+            self.feature_details_dialog.close()
         self.clear_terrain_preview()
         self.clear_crater_candidates()
         self.image = image
@@ -1852,6 +1956,7 @@ class MainWindow(WindowUiMixin, QMainWindow):
                           if self.canvas.picking else None)
 
     def cancel_pick(self):
+        self.cancel_feature_pick()
         was_picking = self.canvas.picking
         self.picking_crater_index = None
         self.picking_id = None
@@ -2427,12 +2532,13 @@ class MainWindow(WindowUiMixin, QMainWindow):
         if not applied or not self.map_controls_match(*fields):
             self.style_changed()
             return
+        display_current = self._map_display_key == self.map_display_key()
         setattr(self.project, field, value/100)
         if (field == "elevation_opacity" and self.map_layers.elevation is not None and
                 self._elevation_key == self.map_sampling_key()):
             self.map_layers.elevation[:, :, 3] = elevation_alpha(self._elevation_raster, self.project)
         update_map_opacity(self.map_items, self.map_layers, self.project, field)
-        self._map_display_key = None
+        self._map_display_key = self.map_display_key() if display_current else None
         if self.image is not None:
             self.dirty = True
         self.style_changed()
@@ -2494,6 +2600,7 @@ class MainWindow(WindowUiMixin, QMainWindow):
     def apply_map_light_controls(self, *args):
         if self.rebuilding:
             return
+        display_current = self._map_display_key == self.map_display_key()
         self.update_map_light_hint()
         p = self.project
         # Shared lighting remains live while other appearance changes wait.
@@ -2505,7 +2612,7 @@ class MainWindow(WindowUiMixin, QMainWindow):
         update_map_coverage(self.map_items, self.map_layers.coverage)
         self.update_label_lighting()
         self.update_grid_captions()
-        self._map_display_key = None
+        self._map_display_key = self.map_display_key() if display_current else None
         if self.image is not None:
             self.dirty = True
         self.style_changed()
@@ -2649,16 +2756,23 @@ class MainWindow(WindowUiMixin, QMainWindow):
                 json.dumps(p.identification.get("lens_distortion"), sort_keys=True),
                 p.terrain_path or self.dem_path, self._dem_revision)
 
-    def refresh_map_layers(self):
+    def map_display_key(self):
         p = self.project
         key = self.map_sampling_key() if p.grid_spacing or p.elevation_enabled or p.contour_enabled or p.terminator_enabled else None
-        display_key = (key, p.art_style, p.grid_spacing, p.grid_opacity, p.elevation_enabled,
-                       p.elevation_palette, p.elevation_opacity,
-                       p.contour_enabled, p.contour_interval, p.contour_opacity,
-                       p.terminator_enabled, p.terminator_opacity, p.terminator_source,
-                       p.map_light_mask, p.map_light_threshold)
+        return (key, p.art_style, p.grid_spacing, p.grid_opacity, p.elevation_enabled,
+                p.elevation_palette, p.elevation_opacity,
+                p.contour_enabled, p.contour_interval, p.contour_opacity,
+                p.terminator_enabled, p.terminator_opacity, p.terminator_source,
+                p.map_light_mask, p.map_light_threshold)
+
+    def refresh_map_layers(self, *, prepared_elevation=None):
+        p = self.project
+        display_key = self.map_display_key()
         if display_key == self._map_display_key:
             return
+        key = display_key[0]
+        grid_key = (key, p.art_style, p.grid_spacing)
+        grid = self.map_layers.grid if grid_key == self._grid_preview_key else None
         for item in self.map_items:
             self.canvas.scene().removeItem(item)
         self.map_items = []
@@ -2673,7 +2787,7 @@ class MainWindow(WindowUiMixin, QMainWindow):
             if p.grid_spacing or p.elevation_enabled or p.contour_enabled or p.terminator_enabled:
                 self.set_map_layer_status(tr("配准后可叠加经纬网、高程图与晨昏线。"))
             return
-        self.map_layers.grid = grid_lines(p, self.image.shape)
+        self.map_layers.grid = grid or grid_lines(p, self.image.shape)
         if p.terminator_enabled:
             terminator_key = (key, p.terminator_source)
             if self._terminator_key != terminator_key:
@@ -2688,7 +2802,8 @@ class MainWindow(WindowUiMixin, QMainWindow):
             contour_key = (key, p.art_style, p.contour_interval)
             if raster is not None:
                 if p.elevation_enabled:
-                    self.map_layers.elevation = colorize_elevation(raster, p, image=self.image)
+                    self.map_layers.elevation = (prepared_elevation if prepared_elevation is not None
+                                                 else colorize_elevation(raster, p, image=self.image))
                 if p.contour_enabled:
                     interval = resolved_contour_interval(raster, p)
                     self.map_layers.contour_interval = interval
@@ -2705,7 +2820,9 @@ class MainWindow(WindowUiMixin, QMainWindow):
                     self._map_layers_pending = True
                     self._map_display_key = None
                 else:
-                    snapshot, shape = replace(p, matrix=p.matrix.copy()), self.image.shape
+                    snapshot, image = replace(p, matrix=p.matrix.copy()), self.image
+                    shape = image.shape
+                    elevation = self.map_layers.elevation
                     def work():
                         sampled = raster
                         if sampled is None:
@@ -2716,16 +2833,21 @@ class MainWindow(WindowUiMixin, QMainWindow):
                                 dem.close()
                         lines = contour_lines(sampled, snapshot, shape) if snapshot.contour_enabled else None
                         prepared = prepare_contour_preview(snapshot, shape, lines) if lines else None
-                        return sampled, lines, prepared
+                        colored = elevation
+                        if snapshot.elevation_enabled and colored is None:
+                            colored = colorize_elevation(sampled, snapshot, image=image)
+                        return sampled, lines, prepared, colored
                     def ready(result):
                         if self.map_sampling_key() != key:
                             return
-                        raster, lines, prepared = result
+                        raster, lines, prepared, colored = result
                         self._elevation_key, self._elevation_raster = key, raster
                         if snapshot.contour_enabled:
                             self._contour_key, self._contour_render = contour_key, (lines, prepared)
                         self._map_display_key = None
-                        self.refresh_map_layers()
+                        # Sampling and presentation have separate inputs. A
+                        # changed style can reuse the sampled heights.
+                        self.refresh_map_layers(prepared_elevation=colored if display_key == self.map_display_key() else None)
                         self.update_grid_captions()
                         self.statusBar().showMessage(tr("高程图已更新"))
                     def failed(exc):
@@ -2736,7 +2858,6 @@ class MainWindow(WindowUiMixin, QMainWindow):
                     self.run_background(tr("正在生成高程图…"), work, ready, failed, allow_canvas=True)
             elif needs_work:
                 self.set_map_layer_status(tr("高程图未生成，请检查 DEM 后重新生成；已有标注保留。"))
-        grid_key = (key, p.art_style, p.grid_spacing)
         grid_preview = self._grid_preview if grid_key == self._grid_preview_key else None
         self.map_items = add_map_layers(self.canvas.scene(), p, self.image.shape, self.map_layers,
                                         contour_preview=preview, grid_preview=grid_preview, legend_moved=self.move_legend)
@@ -2958,6 +3079,69 @@ class MainWindow(WindowUiMixin, QMainWindow):
             self.project.labels[fid]["force"] = True
         self.refresh_annotations()
         self.dirty = True
+
+    def listed_annotation_feature(self, item):
+        fid = item.data(Qt.ItemDataRole.UserRole)
+        feature = self.catalog_by_id.get(fid)
+        if feature is not None:
+            return feature
+        return next((site for site in landing_sites() if site["id"] == fid), None)
+
+    def edit_listed_annotation(self, item):
+        if feature := self.listed_annotation_feature(item):
+            self.edit_label(feature)
+
+    def show_selected_feature_details(self):
+        selected = self.names.selectedItems()
+        if selected and (feature := self.listed_annotation_feature(selected[0])):
+            self.show_feature_details(feature)
+
+    def toggle_feature_pick(self, enabled):
+        if enabled:
+            if self.busy or self.canvas.picking or self.mask_editor.mode is not None:
+                self.feature_pick_button.setChecked(False)
+                return
+            if not any(item.isVisible() and item.effectiveOpacity() > 0 for item in self.annotation_items):
+                self.feature_pick_button.setChecked(False)
+                self.statusBar().showMessage(tr("请先生成并显示地名标注。"), 5000)
+                return
+        self.canvas.set_annotation_picking(enabled)
+        self.feature_pick_button.setText(tr("退出点选") if enabled else tr("地形介绍"))
+        prompt = tr("请点选照片上的地名标注，按 Esc 退出。")
+        if enabled:
+            self.canvas.setFocus()
+            self.statusBar().showMessage(prompt)
+        elif self.statusBar().currentMessage() == prompt:
+            self.statusBar().clearMessage()
+
+    def cancel_feature_pick(self):
+        if self.canvas.picking_annotation:
+            self.feature_pick_button.setChecked(False)
+
+    def show_annotation_menu(self, feature, position):
+        if self.busy or self.mask_editor.mode is not None:
+            return
+        menu = QMenu(self.canvas)
+        menu.addAction(tr("查看地形介绍"), lambda: self.show_feature_details(feature))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(position)
+
+    def show_feature_details(self, feature):
+        self.cancel_feature_pick()
+        parent_crater = ""
+        if feature["kind"] == "Satellite Feature":
+            name, _, letter = feature["name"].rpartition(" ")
+            if len(letter) == 1 and "A" <= letter <= "Z":
+                parent = next((entry for entry in self.catalog
+                               if entry["name"] == name and entry["kind"] == "Crater, craters"), None)
+                if parent is not None:
+                    parent_crater = feature_choice(parent)
+        if self.feature_details_dialog is not None:
+            self.feature_details_dialog.close()
+            self.feature_details_dialog.deleteLater()
+        self.feature_details_dialog = FeatureDetailsDialog(feature, feature_caption(feature),
+                                                           parent_crater=parent_crater, parent=self)
+        self.feature_details_dialog.show()
 
     def edit_label(self, feature):
         text, okay = QInputDialog.getText(self, tr("编辑标注名称"), feature["name"], text=self.project.label_text(feature))

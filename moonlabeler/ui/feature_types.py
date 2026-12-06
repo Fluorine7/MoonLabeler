@@ -7,6 +7,30 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QToolButton, QCheckBox
 from ..i18n import tr, trf
 
 
+def feature_type_labels():
+    return {
+        "Albedo Feature": tr("反照率特征"),
+        "Astronaut-named features": tr("宇航员命名地形"),
+        "Catena": tr("坑链"),
+        "Crater": tr("环形山"),
+        "Dorsum": tr("月脊"),
+        "Lacus": tr("月湖"),
+        "Landing Site": tr("着陆点"),
+        "Mare": tr("月海"),
+        "Mons": tr("山与山脉"),
+        "Oceanus": tr("月洋"),
+        "Palus": tr("月沼"),
+        "Planitia": tr("平原"),
+        "Promontorium": tr("月岬"),
+        "Rima": tr("月溪"),
+        "Rupes": tr("月崖"),
+        "Satellite Feature": tr("附属地形"),
+        "Sinus": tr("月湾"),
+        "Statio": tr("着陆基地"),
+        "Vallis": tr("月谷"),
+    }
+
+
 class FeatureTypeSelector(QWidget):
     selectionChanged = Signal()
 
