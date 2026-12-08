@@ -2,6 +2,19 @@
 
 [项目主页](README.md) · [中文指南](README.zh-CN.md)
 
+## 0.12.9
+
+2026-12-08
+
+- 更新读取 USGS 地名目录的 PyShp 至至少 3.1.9，更新读取高位深 TIFF 的 imagecodecs 至至少 2026.11.11。 / Require PyShp 3.1.9 or newer for reading the USGS feature catalogue and imagecodecs 2026.11.11 or newer for high-bit-depth TIFF.
+- 可选 GPU 后端支持 wgpu 0.33，同时支持 0.32。 / The optional GPU backend supports wgpu 0.33 and 0.32.
+
+## 0.12.8
+
+2026-12-07
+
+- 修复浅色系统外观下「查看地形介绍」右键菜单文字难以阅读的问题。菜单统一使用深色底、浅色文字和清晰的选中高亮。 / Fixed poor text contrast in the feature details context menu under a light system appearance. The menu uses a dark surface, light text and a distinct highlight.
+
 ## 0.12.7
 
 2026-12-07
