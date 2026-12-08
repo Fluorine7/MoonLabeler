@@ -62,6 +62,13 @@ QToolButton#sectionToggle {{ padding: 3px 2px; color: {TEXT_2};
                             font-weight: 600; font-size: 12px; }}
 QToolButton#sectionToggle:hover {{ background: transparent; color: #dbe5f0; }}
 
+/* ---- menus -------------------------------------------------------------- */
+QMenu {{ background: {SURFACE_HI}; border: 1px solid {LINE_HI}; padding: 4px; color: {TEXT}; }}
+QMenu::item {{ padding: 5px 12px; border-radius: 4px; }}
+QMenu::item:selected:enabled {{ background: {SELECT}; color: #eef3f9; }}
+QMenu::item:disabled {{ color: {TEXT_3}; }}
+QMenu::separator {{ height: 1px; background: {LINE}; margin: 4px 6px; }}
+
 /* ---- buttons ----------------------------------------------------------- */
 QPushButton {{ background: #222c3a; border: 1px solid #333f51; border-radius: 6px;
               padding: 6px 12px; color: #cfd9e5; }}

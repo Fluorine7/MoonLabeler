@@ -1,6 +1,6 @@
 # MoonLabeler
 
-**源码 / Source 0.12.7** · Fluorine Zhu · GPL-3.0-or-later
+**源码 / Source 0.12.9** · Fluorine Zhu · GPL-3.0-or-later
 
 为月面照片配准、编辑地名，并导出 PNG / SVG。
 
@@ -14,11 +14,13 @@ Register lunar photographs, edit terrain labels, and export annotated PNG or SVG
 
 ### 近期源码更新
 
+- **0.12.9** 更新地名目录和 TIFF 读取依赖，可选 GPU 支持 wgpu 0.33。
+- **0.12.8** 提高「查看地形介绍」右键菜单的文字对比度。
 - **0.12.7** 改进触控板缩放。双指上下滑动达到一定距离后，画布随滑动距离平滑缩放。
 - **地形介绍**覆盖全部内置地名和着陆点。生成标注后，在「标注」页顶部点「地形介绍」，再点照片上的地名。
 - 加快高程图集生成和图层调节后的标注刷新。繁体中文界面采用台湾常用词。
 
-完整变化见[更新记录](UPDATE_HISTORY.md#0127)，0.12.5 应用包下载入口在[下方](#下载应用--app-downloads)。
+完整变化见[更新记录](UPDATE_HISTORY.md#0129)，0.12.5 应用包下载入口在[下方](#下载应用--app-downloads)。
 
 ### 快速开始
 
@@ -69,11 +71,13 @@ Register lunar photographs, edit terrain labels, and export annotated PNG or SVG
 
 ### Recent source updates
 
+- **0.12.9** updates dependencies for the feature catalogue and TIFF decoding, and adds optional support for wgpu 0.33.
+- **0.12.8** improves text contrast in the feature details context menu.
 - **0.12.7** makes trackpad zoom proportional to the distance of a deliberate two-finger vertical scroll.
 - **Feature details** covers all bundled feature names and landing sites. Generate annotations, click **Feature details** at the top of **Annotation**, then click a label on the photo.
 - Faster relief-atlas generation and annotation updates after layer adjustments. The Traditional Chinese interface uses Taiwanese terminology.
 
-See the [release notes](UPDATE_HISTORY.md#0127). Version 0.12.5 app downloads are listed [below](#下载应用--app-downloads).
+See the [release notes](UPDATE_HISTORY.md#0129). Version 0.12.5 app downloads are listed [below](#下载应用--app-downloads).
 
 ### Quick start
 

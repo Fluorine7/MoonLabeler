@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Feature details require an explicit action and use offline catalogue data."""
+from collections import Counter
 from copy import deepcopy
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QListWidgetItem, QMenu, QPushButton
@@ -76,6 +77,30 @@ def test_canvas_requires_choosing_details_from_the_menu(window):
     assert dialog.isVisible() and not dialog.isModal()
     assert label.feature["name"] in {widget.text() for widget in dialog.findChildren(QLabel)}
     assert window.project.labels == project_labels and not window.dirty
+
+
+def test_canvas_context_menu_uses_readable_dark_and_highlighted_rows(window):
+    _, position = label_at_centre(window)
+    menu = context_menu(window, position)
+    action, = menu.actions()
+    backgrounds = []
+    for active_action in (None, action):
+        menu.setActiveAction(active_action)
+        popup = menu.grab()
+        image = popup.toImage()
+        ratio = popup.devicePixelRatio()
+        row = menu.actionGeometry(action).adjusted(4, 3, -4, -3)
+        pixels = QRectF(row.x() * ratio, row.y() * ratio, row.width() * ratio, row.height() * ratio).toRect()
+        lightness = Counter(
+            image.pixelColor(x, y).lightness()
+            for y in range(pixels.top(), pixels.bottom() + 1)
+            for x in range(pixels.left(), pixels.right() + 1)
+        )
+        background = lightness.most_common(1)[0][0]
+        assert background < 90, "The menu row should use the app's dark surface"
+        assert sum(count for shade, count in lightness.items() if shade > 185) >= 10, "The row should paint light text"
+        backgrounds.append(background)
+    assert backgrounds[0] != backgrounds[1], "Highlighting the action should change the row background"
 
 
 def test_canvas_does_not_offer_details_while_picking_editing_mask_or_hidden(window):

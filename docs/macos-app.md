@@ -4,7 +4,7 @@ Apple Silicon (M1 or newer), **macOS 14.4+**. Download and opening instructions:
 
 ## Local build
 
-Use an isolated Python 3.12+ environment with the project dependencies, `astropy`, `wgpu>=0.32,<0.33` and `pyinstaller==6.22.3`. The release environment uses Python 3.12.15. Install the project to build its private minimal OpenCV:
+Use an isolated Python 3.12+ environment with the project dependencies, `astropy`, `wgpu>=0.32,<0.34` and `pyinstaller==6.22.3`. The release environment uses Python 3.12.15. Install the project to build its private minimal OpenCV:
 
 ```bash
 /path/to/python -m pip install --no-deps .

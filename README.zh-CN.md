@@ -1,6 +1,6 @@
 # MoonLabeler 使用说明
 
-**源码 0.12.7** · Fluorine Zhu · [English](README.md#english) · [仓库内置资源](#仓库内置资源) · [更新记录](UPDATE_HISTORY.md)
+**源码 0.12.9** · Fluorine Zhu · [English](README.md#english) · [仓库内置资源](#仓库内置资源) · [更新记录](UPDATE_HISTORY.md)
 
 为整月或局部月面照片配准、编辑地名，并导出 PNG / SVG。界面支持简体中文、繁体中文和英文。
 
