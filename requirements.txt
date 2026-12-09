@@ -1,4 +1,4 @@
-PySide6-Essentials>=6.12,<7
+PySide6-Essentials>=6.12.1,<7
 numpy>=2.5.4,<3
 Pillow>=13,<14
 imagecodecs>=2026.11.11,<2027
