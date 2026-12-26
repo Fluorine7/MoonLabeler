@@ -37,19 +37,19 @@ public extension MoonGeometry {
             let first = (d * d - upper * upper) / (d + sqrt(discriminant))
             let lowDisc = d * d - a * (d * d - lower * lower)
             let last = lowDisc >= 0 ? (d * d - lower * lower) / (d + sqrt(lowDisc)) : d / a
-            func sample(_ length: Double) -> (Double, Double, Double) {
+            func residual(_ length: Double) -> Double {
                 let vector = d * observerVector + length * ray, (lat, lon) = coordinates(vector)
-                return (lat, lon, simd_length(vector) - 1 - terrain.sample(lat, lon) / moonRadius)
+                return simd_length(vector) - 1 - terrain.sample(lat, lon) / moonRadius
             }
             var near = first, far = last, previous = first, found = false
             for step in 1...32 {
                 let length = first + (last - first) * Double(step) / 32
-                if sample(length).2 <= 0 { near = previous; far = length; found = true; break }
+                if residual(length) <= 0 { near = previous; far = length; found = true; break }
                 previous = length
             }
             guard found else { return (.nan, .nan, false) }
-            for _ in 0..<10 { let middle = (near + far) / 2; if sample(middle).2 > 0 { near = middle } else { far = middle } }
-            let (lat, lon, _) = sample((near + far) / 2)
+            for _ in 0..<10 { let middle = (near + far) / 2; if residual(middle) > 0 { near = middle } else { far = middle } }
+            let (lat, lon) = coordinates(d * observerVector + ((near + far) / 2) * ray)
             return (lat, lon, true)
         }
         let discriminant = d * d - a * (d * d - 1)

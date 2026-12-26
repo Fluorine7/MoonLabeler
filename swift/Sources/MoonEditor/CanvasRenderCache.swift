@@ -73,7 +73,8 @@ final class CanvasRenderCache {
         let transform = context.userSpaceToDeviceSpaceTransform
         let density = max(hypot(transform.a, transform.b), hypot(transform.c, transform.d))
         guard density.isFinite, density > 0 else { return }
-        let scalingCard = interactiveZoom || (presentationDensity != nil && presentationDensity != density)
+        let scaleChanged = presentationDensity.map { $0 != density } ?? false
+        let scalingCard = interactiveZoom || scaleChanged
         presentationDensity = density
         let photo = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         context.clip(to: photo)
@@ -101,7 +102,12 @@ final class CanvasRenderCache {
         let art = document.style.isArt
         let hasUnderlay = scene?.overview != nil || overlayRects(document, scene: scene) != Overlays()
         let rasterPixelBudget = max(1, maximumRasterPixels / (hasUnderlay ? 2 : 1))
-        if interactiveZoom {
+        let reusableFull = fullDensity.map { art ? $0 >= density : $0 == density } ?? false
+        // A wheel event can change the scale and end before AppKit draws.
+        // Present the existing frame immediately, then build exact-density
+        // tiles only once a second draw confirms the scale is still current.
+        let pendingScale = scaleChanged && art && full != nil && !reusableFull && tileDensity != density
+        if interactiveZoom || pendingScale {
             if full == nil {
                 let previewDensity = min(density, sqrt(Double(max(1, rasterPixelBudget / 3)) / (photo.width * photo.height)))
                 full = raster(photo, density: previewDensity, image: image, document: document, scene: scene, editing: editing, editingAnnotationID: editingAnnotationID)
@@ -109,10 +115,10 @@ final class CanvasRenderCache {
                 updateTileBudget()
             }
             if let full, let refreshed = refreshingOverlays(full, document: document, scene: scene, editing: editing, editingAnnotationID: editingAnnotationID) {
-                self.full = refreshed; present(refreshed, overview: overview, context: context); return
+                needsRefinement = !interactiveZoom
+                self.full = refreshed; presentPreview(refreshed, overview: overview, context: context); return
             }
         }
-        let reusableFull = fullDensity.map { art ? $0 >= density : $0 == density } ?? false
         if pixels <= Double(rasterPixelBudget) && (!art || full == nil || reusableFull) {
             if full == nil || !reusableFull {
                 tiles.removeAllObjects(); visibleTiles = [:]; tileDensity = nil
@@ -143,6 +149,7 @@ final class CanvasRenderCache {
             context.saveGState(); context.clip(to: photo)
             defer { context.restoreGState() }
             var generated = false
+            var previewRects: [CGRect] = []
             let retainedRegion = viewport?.intersection(photo) ?? visible
             var nextVisible = visibleTiles.filter { $0.value.rect.intersects(retainedRegion) }
             for y in firstY...lastY { for x in firstX...lastX {
@@ -152,12 +159,8 @@ final class CanvasRenderCache {
                 // Refine art tiles over successive display turns. Existing
                 // high-resolution tiles remain usable while input continues.
                 if tile == nil && art && full != nil && generated && ProcessInfo.processInfo.systemUptime - frameStart >= 0.008 {
-                    if let preview = full, let refreshed = refreshingOverlays(preview, document: document, scene: scene, editing: editing, editingAnnotationID: editingAnnotationID) {
-                        full = refreshed
-                        context.saveGState(); context.setShouldAntialias(false); context.clip(to: core)
-                        present(refreshed, overview: overview, context: context); context.restoreGState()
-                    }
-                    needsRefinement = true; continue
+                    previewRects.append(core)
+                    continue
                 }
                 if tile == nil {
                     // Guard pixels keep interpolation from sampling transparent
@@ -173,8 +176,20 @@ final class CanvasRenderCache {
                 nextVisible[name] = refreshed
                 tiles.setObject(refreshed, forKey: name as NSString, cost: refreshed.cacheCost)
                 context.saveGState(); context.setShouldAntialias(false); context.clip(to: core)
-                present(refreshed, overview: overview, context: context); context.restoreGState()
+                presentPreview(refreshed, overview: overview, context: context); context.restoreGState()
             } }
+            // Sample the common preview once for all outstanding tiles.
+            if !previewRects.isEmpty, let preview = full {
+                guard let refreshed = refreshingOverlays(preview, document: document, scene: scene, editing: editing, editingAnnotationID: editingAnnotationID) else {
+                    usesCache = false
+                    SceneRenderer.draw(image: image, document: displayedDocument, scene: scene, context: context, editing: editing, editingAnnotationID: editingAnnotationID)
+                    return
+                }
+                full = refreshed
+                context.saveGState(); context.setShouldAntialias(false); context.clip(to: previewRects)
+                present(refreshed, overview: overview, context: context); context.restoreGState()
+                needsRefinement = true
+            }
             // NSCache may discard an object as soon as it is inserted. Retain
             // the current viewport so refinement cannot restart indefinitely.
             visibleTiles = nextVisible
@@ -277,6 +292,14 @@ final class CanvasRenderCache {
         overlayUpdateCount += 1
         return tile
     }
+    private func presentPreview(_ tile: Tile, overview: CGRect?, context: CGContext) {
+        // Only the transient zoom surface uses the fast sampler. The settled
+        // backing and the original photograph retain their normal filtering.
+        context.saveGState()
+        context.interpolationQuality = .low
+        present(tile, overview: overview, context: context)
+        context.restoreGState()
+    }
     private func present(_ tile: Tile, overview: CGRect?, context: CGContext) {
         let visible = context.boundingBoxOfClipPath.intersection(tile.rect)
         guard let overview, let underlay = tile.underlay, overview.intersects(visible) else { blit(tile, context: context); return }
@@ -308,10 +331,7 @@ final class CanvasRenderCache {
     private func blitImage(_ image: CGImage, rect: CGRect, context: CGContext) {
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.maxY); context.scaleBy(x: 1, y: -1)
-        // Art caches are already sampled at or above the backing resolution.
-        // Bilinear presentation avoids a second expensive bicubic reduction on
-        // every gesture frame; sharp tiles still replace magnified previews.
-        context.interpolationQuality = .medium
+        if context.interpolationQuality != .low { context.interpolationQuality = .medium }
         context.draw(image, in: CGRect(origin: .zero, size: rect.size))
         context.restoreGState()
     }

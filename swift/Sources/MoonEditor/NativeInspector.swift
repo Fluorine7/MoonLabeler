@@ -32,7 +32,14 @@ struct NativeInspector: View {
             }
             if model.panelTab == 1 {
                 VStack(spacing: 8) {
-                    Button { model.applyNativeScene() } label: { Text(model.tr("重新生成标注")).frame(maxWidth: .infinity) }.buttonStyle(EditorButtonStyle(primary: true)).disabled(model.document == nil || model.busy)
+                    HStack(spacing: 8) {
+                        Button { model.applyNativeScene() } label: {
+                            Text(model.tr("重新生成标注")).frame(maxWidth: .infinity)
+                        }.buttonStyle(EditorButtonStyle(primary: true))
+                        Button(model.tr(model.canvasTool == .featureDetails ? "退出点选" : "地形介绍")) {
+                            model.toggleFeaturePick()
+                        }.buttonStyle(EditorButtonStyle()).help(model.tr("点击后，在照片上点一个地名标注。"))
+                    }.lineLimit(1).minimumScaleFactor(0.85).disabled(model.document == nil || model.busy)
                     HStack {
                         Toggle(model.tr("沿地形排列名称"), isOn: model.styleBool("follow_feature_paths", fallback: true))
                         Spacer(minLength: 0)
@@ -230,7 +237,7 @@ struct NativeInspector: View {
                 DisclosureGroup(model.tr("地形类别") + " · " + model.featureKindSummary) {
                     Toggle(model.tr("全部"), isOn: model.allFeatureKinds)
                     ForEach(model.availableFeatureKinds, id: \.self) { kind in
-                        Toggle(model.tr(kindName(kind)), isOn: model.featureKind(kind)).disabled(model.document?.settings.matchesAllKinds ?? true)
+                        Toggle(model.tr(FeatureTypeNames.label(kind)), isOn: model.featureKind(kind)).disabled(model.document?.settings.matchesAllKinds ?? true)
                     }
                 }
                 input("最小直径", value: Binding(get: { model.document?.settings.minimumDiameter ?? 40 }, set: { value in model.edit { $0.settings.minimumDiameter = value } }), range: 0...3000, suffix: "km")
@@ -259,10 +266,12 @@ struct NativeInspector: View {
                                     Text(annotation.text + (annotation.visual?.layoutHidden == true ? model.tr("  · 避让收起") : "")).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                                 }.buttonStyle(.plain).foregroundStyle(annotation.visual?.layoutHidden == true ? EditorPalette.secondary : EditorPalette.text)
                                     .simultaneousGesture(TapGesture(count: 2).onEnded { model.selectedID = annotation.id; model.editSelectedLabel() })
-                            }.padding(4)
+                            }.padding(4).background(model.selectedID == annotation.id ? EditorPalette.line : Color.clear, in: RoundedRectangle(cornerRadius: 4))
                         }
                     }
                 }.frame(height: 170).background(EditorPalette.surface)
+                Button(model.tr("查看地形介绍")) { model.showFeatureDetails(model.selectedAnnotation) }
+                    .disabled(model.featureForLabel(model.selectedAnnotation) == nil)
                 Button(model.tr("重新自动排布标签")) { model.relayoutLabels(resetLayout: true) }
                 Button(model.tr("重置手工编辑")) { model.relayoutLabels(resetEdits: true) }
                 Button(model.tr("更新 USGS 地名") + "（\(model.features.count)）") { model.refreshCatalogue() }
@@ -350,10 +359,6 @@ struct NativeInspector: View {
         return EditorChoicePicker(model.tr("字体"), selection: selection, options: options)
             .disabled(model.document?.style.isArt == true)
             .help(model.tr("选择本机字体。缺少的字符用默认字体显示；选好后点击重新生成标注。"))
-    }
-    private func kindName(_ kind: String) -> String {
-        let key = kind.components(separatedBy: ",")[0]
-        return ["Albedo Feature": "反照率特征", "Astronaut-named features": "宇航员命名地形", "Catena": "坑链", "Crater": "环形山", "Dorsum": "月脊", "Lacus": "月湖", "Mare": "月海", "Mons": "山与山脉", "Oceanus": "月洋", "Palus": "月沼", "Planitia": "平原", "Promontorium": "月岬", "Rima": "月溪", "Rupes": "月崖", "Satellite Feature": "附属地形", "Sinus": "月湾", "Statio": "着陆基地", "Vallis": "月谷"][key] ?? key
     }
     private func location(_ key: WritableKeyPath<ProjectState, Double?>) -> Binding<Double> { Binding(get: { model.workingState[keyPath: key] ?? 0 }, set: { value in model.editState { $0[keyPath: key] = value } }) }
     private func terrainNumber(_ key: String, _ fallback: Double) -> Binding<Double> { Binding(get: { model.workingState.terrainSettings.number(key, fallback) }, set: { value in model.editState { $0.terrainSettings.set(key, value) } }) }

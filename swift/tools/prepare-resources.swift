@@ -40,7 +40,7 @@ try writeIfChanged(JSONSerialization.data(withJSONObject: features, options: [.s
 for name in ["demo.moonlabel", "synthetic-moon.png"] {
     try writeIfChanged(Data(contentsOf: repo.appendingPathComponent("examples/" + name)), name)
 }
-for name in ["feature_paths.json", "landing_sites.json", "moon_albedo_2k.jpg", "ui_en.json", "ui_zh_TW.json",
+for name in ["feature_paths.json", "feature_details.json", "landing_sites.json", "moon_albedo_2k.jpg", "ui_en.json", "ui_zh_TW.json",
              "lunar_chinese_names.provenance.json", "moon_albedo_2k.provenance.json"] {
     try writeIfChanged(Data(contentsOf: repo.appendingPathComponent("moonlabeler/data/" + name)), name)
 }

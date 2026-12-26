@@ -7,7 +7,8 @@ import MoonCore
 @MainActor
 public final class EditorModel: ObservableObject {
     @Published public var document: MoonDocument?
-    @Published public var image: CGImage?
+    @Published public var image: CGImage? { didSet { mapSourceRevision = UUID() } }
+    var mapSourceRevision = UUID()
     @Published public var displayImage: CGImage?
     @Published var selectedID: UUID?
     @Published var catalogQuery = "" { didSet { if catalogQuery != oldValue { catalogSelection = nil } } }
@@ -17,7 +18,7 @@ public final class EditorModel: ObservableObject {
     @Published var sidebarTab = 0
     @Published var placementText: String?
     @Published var placementFeatureID: String?
-    @Published var busy = false
+    @Published var busy = false { didSet { if busy { cancelFeaturePick() } } }
     @Published var captureDateValid = true
     @Published var captureTimeValid = true
     @Published var status = "打开照片，或导入已有工程开始。"
@@ -39,7 +40,7 @@ public final class EditorModel: ObservableObject {
     @Published var manualMirror = -1
     @Published var canvasTool = CanvasTool.pan
     @Published var showMask = false
-    @Published var showAnnotations = true
+    @Published var showAnnotations = true { didSet { if !showAnnotations { cancelFeaturePick() } } }
     @Published var brushDiameter = 80.0
     @Published var craterCandidates: [CraterCandidate] = []
     @Published var showAllCandidateContours = false
@@ -61,6 +62,7 @@ public final class EditorModel: ObservableObject {
     }()
     @Published var referenceProject: MoonDocument?
     var referenceWindow: ReferencePreviewController?
+    var featureDetailsWindow: FeatureDetailsController?
     @Published var computeMode = UserDefaults.standard.string(forKey: "moon-swift-compute") ?? "auto"
     @Published var uiLanguage = UserDefaults.standard.string(forKey: "swift-ui-language") ?? "简体中文"
     var viewport = CGRect.zero
@@ -303,6 +305,7 @@ public final class EditorModel: ObservableObject {
             }
             try next.validate()
             closeReferencePreview(); reference = nil; referenceGeometry = nil; referenceProject = nil
+            featureDetailsWindow?.close()
             image = photo; displayImage = loaded.display; document = next; selectedID = nil; placementText = nil; placementFeatureID = nil
             if opened == nil { panelTab = 0 }
             captureDateValid = true; captureTimeValid = true

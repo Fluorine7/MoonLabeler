@@ -10,7 +10,7 @@ final class PreferencesWorkflowTests: XCTestCase {
             _ = NSApplication.shared
             for (language, expectedMessage, expectedButtons) in [
                 ("English", "Save changes to 原图.png?", ["Save", "Cancel", "Don’t Save"]),
-                ("繁體中文", "保存對 原图.png 的修改？", ["保存", "取消", "不保存"])
+                ("繁體中文", "儲存對 原图.png 的修改？", ["儲存", "取消", "不儲存"])
             ] {
                 let model = EditorModel(); model.uiLanguage = language
                 var document = MoonDocument(imagePath: "/private/tmp/原图.png"); document.imageWidth = 80; document.imageHeight = 60

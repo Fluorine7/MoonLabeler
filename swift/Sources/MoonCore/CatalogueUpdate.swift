@@ -25,8 +25,8 @@ public enum CatalogueUpdate {
         var fields: [(String, Int, Int)] = [], start = 1
         for offset in stride(from: 32, to: header - 1, by: 32) {
             guard offset + 32 <= bytes.count, bytes[offset] != 0x0d else { break }
-            let name = String(decoding: bytes[offset..<(offset + 11)].prefix { $0 != 0 }, as: UTF8.self), length = Int(bytes[offset + 16])
-            guard start + length <= record else { throw MoonError.invalid("USGS 地名字段无效。") }
+            let name = String(decoding: bytes[offset..<(offset + 11)].prefix { $0 != 0 }, as: UTF8.self).lowercased(), length = Int(bytes[offset + 16])
+            guard start + length <= record, !fields.contains(where: { $0.0 == name }) else { throw MoonError.invalid("USGS 地名字段无效。") }
             fields.append((name, start, length)); start += length
         }
         let existing = Dictionary(previous.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
@@ -39,8 +39,15 @@ public enum CatalogueUpdate {
             guard lat.isFinite, lon.isFinite, (-90...90).contains(lat), ids.insert(id).inserted else { continue }
             let old = existing[name]
             output.append(Feature(id: id, name: name, chinese: old?.chinese ?? "", latitude: lat, longitude: (lon + 540).truncatingRemainder(dividingBy: 360) - 180,
-                                  diameter: values["diameter"].flatMap(Double.init) ?? 0, kind: values["type"] ?? "", aliases: old?.aliases))
+                                  diameter: values["diameter"].flatMap(Double.init) ?? 0, kind: values["type"] ?? "", aliases: old?.aliases,
+                                  origin: values["origin"], approvalYear: approvalYear(values["approvaldt"])))
         }
         return output
+    }
+    static func approvalYear(_ value: String?) -> Int? {
+        // DBF dates are stored as YYYYMMDD. Some exports use separated dates.
+        guard let value, value.range(of: #"^[0-9]{4}(?:[0-9]{4}|[-/].*)?$"#, options: .regularExpression) != nil,
+              let year = Int(value.prefix(4)), year > 0 else { return nil }
+        return year
     }
 }

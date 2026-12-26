@@ -35,7 +35,8 @@ public enum RecognitionEngine {
         let mask = state.recognitionMask.operations.isEmpty || !state.recognitionMask.enabled ? nil :
             state.recognitionMask.raster(width: photo.width, height: photo.height, originalWidth: photo.width, originalHeight: photo.height, padding: 3)
         var failures: [String] = []
-        if allowCompact, state.anchors.allSatisfy({ $0.source == "automatic" || $0.enabled == false }), let rectangle = compactField(photo: photo, mask: mask) {
+        let hasManualAnchors = state.anchors.contains { $0.enabled != false && $0.source != "automatic" }
+        if allowCompact, !hasManualAnchors, let rectangle = compactField(photo: photo, mask: mask) {
             do {
                 let cropped = try photo.cropped(rectangle)
                 var local = state
@@ -52,18 +53,20 @@ public enum RecognitionEngine {
                 result.method += " / compact lunar field"; return result
             } catch { try task.check() }
         }
-        if !state.anchors.filter({ $0.enabled != false && $0.source != "automatic" }).isEmpty, let dem {
+        if hasManualAnchors, let dem {
             progress("用已确认的参考点搜索局部地形…")
             do { return try guided(photo: photo, geometry: geometry, state: state, features: features, dem: dem, mask: mask, task: task) }
             catch { try task.check(); failures.append(error.localizedDescription) }
         }
         progress("正在投影月球反照率参考…")
         let atlas = try ReferenceRenderer.atlas(geometry: geometry, task: task)
+        var hasTextureMatch = false
         do {
             progress("正在匹配月面纹理与镜像方向…")
             let match = try NativeCompute.match(reference: atlas.image, photo: photo, mask: mask, task: task)
             let camera = compose(match.matrix, atlas.matrix)
             guard match.source.count >= 24, Double(match.source.count) / Double(match.matches) >= 0.45 else { throw MoonError.invalid("纹理对应点太少，未采用结果。") }
+            hasTextureMatch = true
             let limb = try photographedLimb(photo: photo, geometry: geometry, matrix: camera, mask: mask, task: task)
             let coverage = match.coverage * (limb.map { Double(photo.width * photo.height) / min(Double(photo.width * photo.height), 4 * $0[2] * $0[2]) } ?? 1)
             guard coverage >= 0.04 else { throw MoonError.invalid("纹理对应点过于集中，未采用结果。") }
@@ -79,12 +82,22 @@ public enum RecognitionEngine {
                 if state.captureMode != "direct" { return try opticalOrRetry(photo: photo, geometry: geometry, reference: atlas, match: match, mask: mask, limb: limb, dem: dem, task: task, progress: progress) }
                 throw MoonError.invalid("纹理配准与独立月缘不一致。")
             }
-            guard foregroundInside(photo: photo, matrix: matrix, mask: mask, minimum: 0.95) else {
+            guard atlasContainsForeground(photo: photo, matrix: matrix, mask: mask) else {
                 if state.captureMode != "direct" { return try opticalOrRetry(photo: photo, geometry: geometry, reference: atlas, match: match, mask: mask, limb: limb, dem: dem, task: task, progress: progress) }
                 throw MoonError.invalid("纹理配准与照片月盘范围不一致。")
             }
             return IdentificationResult(calibration: Calibration(geometry: effective, matrix: matrix), method: "LROC / symmetric SIFT / JPL DE421", rms: match.rms, matches: match.source.count, coverage: coverage)
         } catch { try task.check(); failures.append(error.localizedDescription) }
+        // Near full Moon a cropped field can have rich albedo but very little relief contrast.
+        // A different sampling scale can recover the view even when a single similarity cannot.
+        if !hasTextureMatch, !hasManualAnchors, max(photo.width, photo.height) >= 1024,
+           simd_dot(geometry.observerVector, geometry.sunVector) >= 0.8 {
+            progress("正在重新验证局部月面纹理…")
+            do {
+                if let recovered = try recoverPartialAtlas(photo: photo, geometry: geometry, atlas: atlas,
+                                                          mask: mask, task: task) { return recovered }
+            } catch { try task.check(); trace("partial atlas: \(error.localizedDescription)") }
+        }
         do {
             progress("正在独立验证月缘、月相和月海方向…")
             let limb = try NativeCompute.limb(photo: photo, mask: mask, task: task)
@@ -111,6 +124,91 @@ public enum RecognitionEngine {
         }
         throw MoonError.invalid("自动配准尚未通过独立验证。\n" + failures.joined(separator: "\n") + "\n请核对 UTC 时间、拍摄方式，或添加分散的参考点。")
     }
+
+    private static func recoverPartialAtlas(photo: PhotoPixels, geometry: MoonGeometry, atlas: TerrainReference,
+                                            mask: [UInt8]?, task: ComputeTask) throws -> IdentificationResult? {
+        try task.check()
+        let small = try photo.resized(maximum: 512)
+        let smallMask = resizedMask(mask, from: photo, to: small)
+        var seed = try NativeCompute.match(reference: atlas.image, photo: small, mask: smallMask, task: task)
+        let camera = Calibration(geometry: geometry, matrix: compose(seed.matrix, atlas.matrix))
+        guard seed.source.count >= 80, Double(seed.source.count) >= 0.45 * Double(seed.matches),
+              seed.coverage >= 0.25, camera.scale > 0.65 * Double(max(small.width, small.height)) else { return nil }
+
+        // The rigid inliers favour just one part of the field. Include nearby mutual
+        // matches for the spatial holdouts, counting repeated SIFT orientations once.
+        let reference = Calibration(geometry: geometry, matrix: atlas.matrix)
+        var sources = Set<SIMD2<Int>>(), targets = Set<SIMD2<Int>>()
+        func key(_ p: PixelPoint) -> SIMD2<Int> {
+            SIMD2(Int((p.x * 8).rounded(.toNearestOrEven)), Int((p.y * 8).rounded(.toNearestOrEven)))
+        }
+        seed.source.removeAll()
+        seed.target.removeAll()
+        for (source, target) in zip(seed.sourceMatches, seed.targetMatches) {
+            let model = reference.modelPoint(source), predicted = camera.photoPoint(model)
+            guard hypot(model.x, model.y) < 0.92, hypot(predicted.x - target.x, predicted.y - target.y) < 10 else { continue }
+            guard sources.insert(key(source)).inserted, targets.insert(key(target)).inserted else { continue }
+            seed.source.append(predicted)
+            seed.target.append(target)
+        }
+        if seed.source.count > 1000 {
+            let indices = (0..<1000).map { $0 * (seed.source.count - 1) / 999 }
+            seed.source = indices.map { seed.source[$0] }
+            seed.target = indices.map { seed.target[$0] }
+        }
+        try task.check()
+        var folds: [JSONValue] = []
+        guard seed.source.count >= 80,
+              let (view, fitted, evidence) = try NativeCompute.refine(geometry: geometry, matrix: camera.matrix,
+                  match: seed, width: small.width, height: small.height, bound: 3, validation: { folds = $0 }),
+              folds.reduce(0, { $0 + ($1.object["count"]?.number ?? 0) }) >= 80,
+              evidence[3] <= min(1.5, evidence[2] * 0.75) else { return nil }
+
+        // The wider view search only proposes a direction. Reproject the atlas and
+        // obtain a new camera and RMS from the original input at normal precision.
+        let rendered = try ReferenceRenderer.atlas(geometry: view, task: task)
+        let fresh = try NativeCompute.match(reference: rendered.image, photo: photo, mask: mask, task: task)
+        guard fresh.mirrored == seed.mirrored, fresh.source.count >= 80,
+              Double(fresh.source.count) >= 0.6 * Double(fresh.matches), fresh.coverage >= 0.30 else { return nil }
+        let matrix = compose(fresh.matrix, rendered.matrix)
+        let sx = Double(small.width) / Double(photo.width), sy = Double(small.height) / Double(photo.height)
+        let downsample = [[sx, 0, (sx - 1) / 2], [0, sy, (sy - 1) / 2]]
+        let verified = Calibration(geometry: view, matrix: compose(downsample, matrix))
+        guard poseDifference(Calibration(geometry: view, matrix: fitted), verified, photo: small) <= 2 else { return nil }
+        guard atlasContainsForeground(photo: photo, matrix: matrix, mask: mask) else { return nil }
+        if let limb = try photographedLimb(photo: photo, geometry: view, matrix: matrix, mask: mask, task: task),
+           limbError(matrix, view, limb) > max(3, limb[2] * 0.008, limb[3] * 4) { return nil }
+        try task.check()
+        let (light, detail) = try agreement(reference: rendered.image, photo: small,
+                                            matrix: compose(downsample, fresh.matrix), mask: smallMask)
+        try task.check()
+        guard light >= 0.6, detail >= 0.35 else { return nil }
+        let details: [String: JSONValue] = [
+            "base_geometry": try JSONValue.encode(geometry),
+            "view_offset_deg": .array([.number(evidence[4]), .number(evidence[5])]),
+            "working_shape": .array([.number(Double(small.height)), .number(Double(small.width))]),
+            "validation_folds": .array(folds), "points": .number(Double(seed.source.count)), "coverage": .number(evidence[1]),
+            "validation_before_px": .number(evidence[2]), "validation_after_px": .number(evidence[3]),
+            "light_correlation": .number(light), "detail_correlation": .number(detail)
+        ]
+        return IdentificationResult(calibration: Calibration(geometry: view, matrix: matrix),
+                                    method: "LROC / spatially validated partial field / JPL DE421",
+                                    rms: fresh.rms, matches: fresh.source.count, coverage: fresh.coverage, details: details)
+    }
+
+    private static func resizedMask(_ mask: [UInt8]?, from photo: PhotoPixels, to working: PhotoPixels) -> [UInt8]? {
+        guard let mask else { return nil }
+        let sx = Double(working.width) / Double(photo.width), sy = Double(working.height) / Double(photo.height)
+        var resized = [UInt8](repeating: 0, count: working.width * working.height)
+        for y in 0..<working.height {
+            let row = min(photo.height - 1, Int(Double(y) / sy)) * photo.width
+            for x in 0..<working.width {
+                resized[y * working.width + x] = mask[row + min(photo.width - 1, Int(Double(x) / sx))]
+            }
+        }
+        return resized
+    }
+
     public static func triangles(photo: PhotoPixels, geometry: MoonGeometry, features: [Feature], candidates: [CraterCandidate],
                                   mask: [UInt8]?, task: ComputeTask) throws -> IdentificationResult {
         var selected: [Feature] = [], points: [Double] = [], radii: [Double] = [], named: [Int32] = []
@@ -167,12 +265,7 @@ public enum RecognitionEngine {
         let reference = try ReferenceRenderer.terrain(dem: dem, geometry: geometry, size: 4000, task: task)
         let working = try photo.resized(maximum: 880)
         let sx = Double(working.width) / Double(photo.width), sy = Double(working.height) / Double(photo.height)
-        var smallMask: [UInt8]?
-        if let mask {
-            var resized = [UInt8](repeating: 0, count: working.width * working.height)
-            for y in 0..<working.height { for x in 0..<working.width { resized[y * working.width + x] = mask[min(photo.height - 1, Int(Double(y) / sy)) * photo.width + min(photo.width - 1, Int(Double(x) / sx))] } }
-            smallMask = resized
-        }
+        let smallMask = resizedMask(mask, from: photo, to: working)
         var solutions: [IdentificationResult] = [], pending: [IdentificationResult] = []
         let tile = 1536, offsets = [0, 1232, 2464]
         for (row, y) in offsets.enumerated() { for (column, x) in offsets.enumerated() {
@@ -372,12 +465,7 @@ public enum RecognitionEngine {
         var camera = result.calibration
         for column in 0..<3 { camera.matrix[0][column] *= sx; camera.matrix[1][column] *= sy }
         let reference = try ReferenceRenderer.calibrated(dem: dem, calibration: camera, width: working.width, height: working.height, reliefAware: reliefAware || craterVerified, task: task)
-        var smallMask: [UInt8]?
-        if let mask {
-            var resized = [UInt8](repeating: 0, count: working.width * working.height)
-            for y in 0..<working.height { for x in 0..<working.width { resized[y * working.width + x] = mask[min(photo.height - 1, Int(Double(y) / sy)) * photo.width + min(photo.width - 1, Int(Double(x) / sx))] } }
-            smallMask = resized
-        }
+        let smallMask = resizedMask(mask, from: photo, to: working)
         guard var match = try NativeCompute.localMatches(reference: reference.image, photo: working, mask: smallMask, task: task) else { return nil }
         var source: [PixelPoint] = [], target: [PixelPoint] = [], surface: [SIMD3<Double>] = [], seen = Set<[Int]>()
         for (a, b) in zip(match.source, match.target) {
@@ -489,6 +577,23 @@ public enum RecognitionEngine {
     private static func limbError(_ matrix: [[Double]], _ geometry: MoonGeometry, _ limb: [Double]) -> Double {
         let scale = hypot(matrix[0][0], matrix[1][0]), predicted = scale / sqrt(1 - pow(moonRadius / geometry.distanceKM, 2))
         return hypot(hypot(matrix[0][2] - limb[0], matrix[1][2] - limb[1]) / sqrt(2), predicted - limb[2])
+    }
+    static func atlasContainsForeground(photo: PhotoPixels, matrix: [[Double]], mask: [UInt8]?) -> Bool {
+        let height = Int((Double(photo.height) * 0.93).rounded(.toNearestOrEven))
+        var samples = [UInt8](repeating: 0, count: 60 * 54)
+        guard mn_atlas_foreground(photo.rgba, Int32(photo.width), Int32(height), &samples) != 0 else { return false }
+        let camera = Calibration(geometry: MoonGeometry(native: [1,0,0,0,1,0,0,0,1,1,0,0,384400], utc: ""), matrix: matrix)
+        var inside = 0, total = 0
+        for i in samples.indices where samples[i] > 30 {
+            let x = (Double(i % 60) + 0.5) * Double(photo.width) / 60
+            let y = (Double(i / 60) + 0.5) * Double(height) / 54
+            if let mask, mask[min(photo.height - 1, Int(y.rounded(.toNearestOrEven))) * photo.width
+                              + min(photo.width - 1, Int(x.rounded(.toNearestOrEven)))] == 0 { continue }
+            let point = camera.modelPoint(PixelPoint(x, y))
+            total += 1
+            if hypot(point.x, point.y) < 1.015 { inside += 1 }
+        }
+        return total == 0 || Double(inside) / Double(total) >= 0.95
     }
     private static func foregroundInside(photo: PhotoPixels, matrix: [[Double]], mask: [UInt8]?, minimum: Double) -> Bool {
         let calibration = Calibration(geometry: MoonGeometry(native: [1,0,0,0,1,0,0,0,1,1,0,0,384400], utc: ""), matrix: matrix)

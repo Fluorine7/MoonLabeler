@@ -15,45 +15,56 @@ public struct MapLine: Codable, Sendable {
     }
 }
 
+private func pathLength(_ points: [PixelPoint]) -> Double {
+    zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
+}
+
 public struct HeightRaster: Sendable {
     public var width: Int, height: Int
     public var photoWidth: Int, photoHeight: Int
     public var values: [Float]
     public var resolutionKM: Double
-    public func contours(interval: Double) -> [MapLine] {
+    public func contours(interval: Double, art: String = "standard") -> [MapLine] {
         let finite = values.filter(\.isFinite)
         guard let minimum = finite.min(), let maximum = finite.max(), minimum < maximum, interval > 0 else { return [] }
         var output: [MapLine] = []
         let start = Int(ceil(Double(minimum) / interval)), end = Int(floor(Double(maximum) / interval))
         guard start <= end, end - start < 1000 else { return [] }
+        let minimumLength = art == "topographic" || art == "redalert" ? Double(min(photoWidth, photoHeight)) * 0.009 : 0
+        let scaleX = Double(photoWidth) / Double(width), scaleY = Double(photoHeight) / Double(height)
+        // Top, right, bottom, left. Shared edges always use the same direction.
+        let geometry = [(0, 1, 0.0, 0.0, 1.0, 0.0), (1, 2, 1.0, 0.0, 0.0, 1.0),
+                        (3, 2, 0.0, 1.0, 1.0, 0.0), (0, 3, 0.0, 0.0, 0.0, 1.0)]
+        let cases = [[], [3, 0], [0, 1], [3, 1], [1, 2], [0, 1, 2, 3], [0, 2], [3, 2],
+                     [2, 3], [0, 2], [0, 3, 1, 2], [1, 2], [1, 3], [0, 1], [0, 3], []]
         for index in start...end {
             let level = Double(index) * interval
             var neighbours: [Int: [Int]] = [:], positions: [Int: PixelPoint] = [:]
+            var ordered: [Int] = []
             for y in 0..<(height - 1) { for x in 0..<(width - 1) {
-                let corners = [Double(values[y * width + x]), Double(values[y * width + x + 1]),
-                               Double(values[(y + 1) * width + x + 1]), Double(values[(y + 1) * width + x])]
-                guard corners.allSatisfy(\.isFinite) else { continue }
-                let points = [PixelPoint(Double(x), Double(y)), PixelPoint(Double(x + 1), Double(y)),
-                              PixelPoint(Double(x + 1), Double(y + 1)), PixelPoint(Double(x), Double(y + 1))]
-                let keys = [(y * width + x) * 2, (y * width + x + 1) * 2 + 1,
-                            ((y + 1) * width + x) * 2, (y * width + x) * 2 + 1]
-                var edges: [Int] = []
-                for edge in 0..<4 {
-                    let next = (edge + 1) % 4, a = corners[edge], b = corners[next]
-                    if (a <= level && b > level) || (b <= level && a > level) {
-                        let f = (level - a) / (b - a), p = points[edge], q = points[next]
-                        positions[keys[edge]] = PixelPoint((p.x + (q.x - p.x) * f + 0.5) * Double(photoWidth) / Double(width),
-                                                           (p.y + (q.y - p.y) * f + 0.5) * Double(photoHeight) / Double(height))
-                        edges.append(keys[edge])
-                    }
+                let i = y * width + x
+                let a = Double(values[i]), b = Double(values[i+1]), c = Double(values[i+width+1]), d = Double(values[i+width])
+                guard a.isFinite, b.isFinite, c.isFinite, d.isFinite else { continue }
+                var code = (a >= level ? 1 : 0) | (b >= level ? 2 : 0) | (c >= level ? 4 : 0) | (d >= level ? 8 : 0)
+                guard code != 0, code != 15 else { continue }
+                if code == 5 || code == 10 {
+                    code = (a-level)*(c-level) >= (b-level)*(d-level) ? 5 : 10
                 }
-                if edges.count == 4 && corners.reduce(0, +) / 4 > level { edges.swapAt(1, 3) }
-                for pair in stride(from: 0, to: edges.count - 1, by: 2) {
-                    let a = edges[pair], b = edges[pair + 1]
-                    neighbours[a, default: []].append(b); neighbours[b, default: []].append(a)
+                let corners = [a, b, c, d], keys = [i*2, (i+1)*2+1, (i+width)*2, i*2+1]
+                let edges = cases[code]
+                for edge in edges where positions[keys[edge]] == nil {
+                    let (from, to, x0, y0, dx, dy) = geometry[edge]
+                    let f = (level - corners[from]) / (corners[to] - corners[from])
+                    positions[keys[edge]] = PixelPoint((Double(x) + 0.5 + x0 + dx*f) * scaleX,
+                                                      (Double(y) + 0.5 + y0 + dy*f) * scaleY)
+                    ordered.append(keys[edge])
+                }
+                for pair in stride(from: 0, to: edges.count, by: 2) {
+                    let first = keys[edges[pair]], second = keys[edges[pair + 1]]
+                    neighbours[first, default: []].append(second); neighbours[second, default: []].append(first)
                 }
             } }
-            let starts = neighbours.keys.filter { neighbours[$0]?.count == 1 } + Array(neighbours.keys)
+            let starts = ordered.filter { neighbours[$0]?.count == 1 } + ordered
             for start in starts {
                 guard !(neighbours[start] ?? []).isEmpty else { continue }
                 var keys = [start], current = start
@@ -71,7 +82,8 @@ public struct HeightRaster: Sendable {
                     }
                     points.append(original.last!)
                 }
-                if points.count > 1 { output.append(MapLine(points, major: index % 5 == 0, value: level)) }
+                let length = pathLength(points)
+                if length > 1e-6, length >= minimumLength { output.append(MapLine(points, major: index % 5 == 0, value: level)) }
             }
         }
         return output
@@ -83,7 +95,10 @@ public struct HeightRaster: Sendable {
             if [a, b, c, d].allSatisfy(\.isFinite) { gradients.append(Double(hypot((b - a + c - d) * 0.5, (d - a + c - b) * 0.5))) }
         } }
         gradients.sort()
-        let target = gradients.isEmpty ? 0.5 : gradients[Int(Double(gradients.count - 1) * 0.8)] * Double(min(width, height)) / 1000 * 8
+        guard !gradients.isEmpty else { return 0.5 }
+        let rank = Double(gradients.count - 1) * 0.8, fraction = rank - floor(rank)
+        let gradient = gradients[Int(rank)] * (1 - fraction) + gradients[Int(ceil(rank))] * fraction
+        let target = gradient * Double(min(width, height)) / 1000 * 8
         return [0.25, 0.5, 1.0, 2.0].first { $0 >= target } ?? 2
     }
 }
@@ -156,6 +171,14 @@ public final class PhotoLightness: @unchecked Sendable {
 }
 
 public struct MapLayers: Sendable {
+    fileprivate struct Sampling: Equatable, Sendable {
+        let source: UUID
+        let width, height: Int
+        let camera: Calibration
+        let surface, terrainPath: String
+    }
+    fileprivate var sampling: Sampling?
+    fileprivate var style: ProjectStyle?
     public var grid: [MapLine] = []
     public var contours: [MapLine] = []
     public var terminator: [MapLine] = []
@@ -179,54 +202,53 @@ public enum MapBuilder {
         "relief_atlas": ["#142b60", "#265b9c", "#63bec7", "#c4dda9", "#e7d195", "#b78149", "#853e2a"],
     ]
     public static func build(document: MoonDocument, photo: PhotoPixels, dem: ElevationMap?, task: ComputeTask,
-                             reusing: MapLayers? = nil) throws -> MapLayers {
+                             reusing: MapLayers? = nil, sourceRevision: UUID? = nil) throws -> MapLayers {
         var layers = MapLayers()
         let style = document.style
         guard let calibration = document.calibration else { return layers }
-        layers.lightness = try reusing?.lightness ?? PhotoLightness(photo: photo, calibration: calibration)
+        try task.check()
+        // The editor changes this token on every photo load and DEM replacement,
+        // including a re-import under the same name. Never infer identity from paths.
+        layers.sampling = sourceRevision.map {
+            MapLayers.Sampling(source: $0, width: document.imageWidth, height: document.imageHeight, camera: calibration,
+                               surface: document.state.projectionSurface, terrainPath: document.state.terrainPath)
+        }
+        layers.style = style
+        let cached = layers.sampling != nil && layers.sampling == reusing?.sampling ? reusing : nil
+        layers.lightness = try cached?.lightness ?? PhotoLightness(photo: photo, calibration: calibration)
         let spacing = Int(style.number("grid_spacing", 0))
-        if spacing > 0 {
-            let step = max(0.05, min(0.5, 180 / .pi / max(calibration.scale, 1)))
-            for longitude in stride(from: -180, to: 180, by: spacing) {
-                let coordinates = stride(from: -90.0, through: 90.0, by: step).map { ($0, Double(longitude)) }
-                layers.grid += projectedLine(coordinates, calibration: calibration, major: longitude == 0, value: Double(longitude), text: longitude == 0 ? "0° lon" : "\(abs(longitude))°\(longitude < 0 ? "W" : "E")")
-            }
-            for latitude in stride(from: -90 + spacing, to: 90, by: spacing) {
-                let coordinates = stride(from: -180.0, through: 180.0, by: step).map { (Double(latitude), $0) }
-                layers.grid += projectedLine(coordinates, calibration: calibration, major: latitude == 0, value: Double(latitude), text: latitude == 0 ? "0° lat" : "\(abs(latitude))°\(latitude < 0 ? "S" : "N")")
-            }
-            var placed = Set<String>(), occupied: [CGRect] = []
-            let inset = Double(min(document.imageWidth, document.imageHeight)) * 0.012, size = max(6, Double(min(document.imageWidth, document.imageHeight)) * 0.009)
-            for index in layers.grid.indices {
-                guard let text = layers.grid[index].text, !placed.contains(text) else { continue }
-                let visible = layers.grid[index].points.filter { $0.x >= inset && $0.y >= inset && $0.x < Double(document.imageWidth) - inset && $0.y < Double(document.imageHeight) - inset }
-                guard visible.count > 8 else { continue }
-                for f in [0.5, 0.4, 0.6, 0.3, 0.7] {
-                    let p = visible[Int(Double(visible.count - 1) * f)], rect = CGRect(x: p.x, y: p.y - size, width: size * Double(text.count) * 0.7, height: size * 1.4)
-                    if !occupied.contains(where: { $0.intersects(rect) }) { layers.grid[index].captionPosition = p; placed.insert(text); occupied.append(rect); break }
-                }
-            }
+        let frame = CGSize(width: document.imageWidth, height: document.imageHeight)
+        if let cached, cached.style?.number("grid_spacing", 0) == Double(spacing) {
+            layers.grid = cached.grid
+        } else if spacing > 0 {
+            layers.grid = try gridLines(frame: frame, calibration: calibration, spacing: spacing, task: task)
         }
         if style.elevationEnabled || style.contourEnabled {
-            guard let dem else { throw MoonError.invalid("高程着色和等高线需要 LOLA DEM。请先下载或导入高程数据。") }
-            let ratio = min(1, 768.0 / Double(max(document.imageWidth, document.imageHeight)))
-            let width = max(2, Int((Double(document.imageWidth) * ratio).rounded())), height = max(2, Int((Double(document.imageHeight) * ratio).rounded()))
-            var heights = [Float](repeating: .nan, count: width * height)
-            for y in 0..<height {
-                if y % 16 == 0 { try task.check() }
-                for x in 0..<width {
-                    let pixel = PixelPoint((Double(x) + 0.5) / Double(width) * Double(document.imageWidth), (Double(y) + 0.5) / Double(height) * Double(document.imageHeight))
-                    let position = calibration.geometry.unproject(calibration.modelPoint(pixel), terrain: document.state.projectionSurface == "terrain" ? dem : nil)
-                    if position.visible { heights[y * width + x] = Float(dem.sample(position.latitude, position.longitude)) }
+            let raster = try cached?.raster ?? sampleHeights(document, calibration: calibration, dem: dem, task: task)
+            layers.raster = raster
+            if style.elevationEnabled {
+                let palette = style.string("elevation_palette", "terrain")
+                if let cached, let old = cached.style, old.art == style.art, old.string("elevation_palette", "terrain") == palette,
+                   old.contourInterval == style.contourInterval { layers.elevation = cached.elevation }
+                if layers.elevation == nil { layers.elevation = colorize(raster, palette: palette, photo: photo, style: style) }
+            }
+            if style.contourEnabled {
+                if let cached, cached.style?.art == style.art, cached.style?.contourInterval == style.contourInterval, let interval = cached.contourInterval {
+                    layers.contourInterval = interval
+                    layers.contours = cached.contours
+                } else {
+                    let interval = style.contourInterval ?? raster.automaticInterval
+                    layers.contourInterval = interval
+                    layers.contours = raster.contours(interval: interval, art: style.art)
                 }
             }
-            let raster = HeightRaster(width: width, height: height, photoWidth: document.imageWidth, photoHeight: document.imageHeight, values: heights, resolutionKM: dem.resolutionKM)
-            layers.raster = raster
-            if style.elevationEnabled { layers.elevation = colorize(raster, palette: style.string("elevation_palette", "terrain"), photo: photo, style: style) }
-            if style.contourEnabled { let interval = style.contourInterval ?? raster.automaticInterval; layers.contourInterval = interval; layers.contours = raster.contours(interval: interval) }
         }
         if style.bool("terminator_enabled") {
-            if style.string("terminator_source", "photo") == "photo", let light = layers.lightness {
+            let source = style.string("terminator_source", "photo")
+            if let cached, cached.style?.bool("terminator_enabled") == true, cached.style?.string("terminator_source", "photo") == source {
+                layers.terminator = cached.terminator
+                layers.terminatorUnreliable = cached.terminatorUnreliable
+            } else if source == "photo" {
                 let sample = try photo.resized(maximum: 480), gray = sample.gray
                 var valid = [UInt8](repeating: 0, count: sample.width * sample.height), vectors = [Double](repeating: 0, count: sample.width * sample.height * 3)
                 for y in 0..<sample.height { for x in 0..<sample.width {
@@ -238,7 +260,7 @@ public enum MapBuilder {
                 } }
                 var normal = [Double](repeating: 0, count: 3)
                 if mn_photo_sun(gray, valid, vectors, Int32(sample.width), Int32(sample.height), &normal) != 0 {
-                    layers.terminator = terminator(sun: SIMD3(normal[0], normal[1], normal[2]), calibration: calibration)
+                    layers.terminator = terminator(sun: SIMD3(normal[0], normal[1], normal[2]), calibration: calibration, frame: frame)
                     let samples = layers.terminator.flatMap(\.points).compactMap { p -> Int? in
                         let x = Int(p.x / Double(document.imageWidth) * Double(sample.width)), y = Int(p.y / Double(document.imageHeight) * Double(sample.height))
                         return x >= 0 && y >= 0 && x < sample.width && y < sample.height ? Int(gray[y * sample.width + x]) : nil
@@ -247,28 +269,106 @@ public enum MapBuilder {
                     if samples.isEmpty || domain.isEmpty || samples[samples.count / 2] > Int(domain[domain.count / 50]) + Int(Double(Int(domain[Int(Double(domain.count - 1) * 0.9)]) - Int(domain[domain.count / 50])) * 0.25) { layers.terminator = [] }
                 }
                 layers.terminatorUnreliable = layers.terminator.isEmpty
-                _ = light
             } else {
-                layers.terminator = terminator(sun: calibration.geometry.sunVector, calibration: calibration)
+                layers.terminator = terminator(sun: calibration.geometry.sunVector, calibration: calibration, frame: frame)
             }
         }
         return layers
     }
-    private static func terminator(sun: SIMD3<Double>, calibration: Calibration) -> [MapLine] {
-        let axis = simd_normalize(simd_cross(sun, abs(sun.z) > 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 0, 1))), other = simd_cross(sun, axis)
+    private static func sampleHeights(_ document: MoonDocument, calibration: Calibration, dem: ElevationMap?, task: ComputeTask) throws -> HeightRaster {
+        guard let dem else { throw MoonError.invalid("高程着色和等高线需要 LOLA DEM。请先下载或导入高程数据。") }
+        let ratio = min(1, 1000.0 / Double(max(document.imageWidth, document.imageHeight)))
+        let width = max(2, Int((Double(document.imageWidth) * ratio).rounded(.toNearestOrEven)))
+        let height = max(2, Int((Double(document.imageHeight) * ratio).rounded(.toNearestOrEven)))
+        var heights = [Float](repeating: .nan, count: width * height)
+        let terrain = document.state.projectionSurface == "terrain" ? dem : nil
+        for y in 0..<height {
+            if y % 16 == 0 { try task.check() }
+            for x in 0..<width {
+                let pixel = PixelPoint((Double(x) + 0.5) / Double(width) * Double(document.imageWidth), (Double(y) + 0.5) / Double(height) * Double(document.imageHeight))
+                let position = calibration.geometry.unproject(calibration.modelPoint(pixel), terrain: terrain)
+                if position.visible { heights[y * width + x] = Float(dem.sample(position.latitude, position.longitude)) }
+            }
+        }
+        guard heights.contains(where: \.isFinite) else { throw MoonError.invalid("高程数据没有覆盖当前照片中的月面。") }
+        return HeightRaster(width: width, height: height, photoWidth: document.imageWidth, photoHeight: document.imageHeight, values: heights, resolutionKM: dem.resolutionKM)
+    }
+    private static func gridLines(frame: CGSize, calibration: Calibration, spacing: Int, task: ComputeTask) throws -> [MapLine] {
+        let step = max(0.05, min(0.5, 180 / .pi / max(calibration.scale, 1)))
+        let inset = min(frame.width, frame.height) * 0.012
+        let size = max(6, (min(frame.width, frame.height) * 0.009).rounded(.toNearestOrEven))
+        var occupied: [CGRect] = [], result: [MapLine] = []
+        for meridian in [true, false] {
+            let span = meridian ? 180.0 : 360.0, count = Int(ceil(span / step))
+            let fractions = meridian ? [0.5, 0.4, 0.6, 0.3, 0.7] : [0.2, 0.8, 0.3, 0.7]
+            for degree in stride(from: meridian ? -180 : -90 + spacing, to: meridian ? 180 : 90, by: spacing) {
+                try task.check()
+                let coordinates = (0...count).map { index -> (Double, Double) in
+                    let value = span * Double(index) / Double(count) - span / 2
+                    return meridian ? (value, Double(degree)) : (Double(degree), value)
+                }
+                var lines = projectedLine(coordinates, calibration: calibration, major: degree == 0, value: Double(degree), clipTo: frame)
+                let lengths = lines.map { pathLength($0.points) }
+                guard let index = lengths.indices.max(by: { lengths[$0] < lengths[$1] }), lengths[index] >= inset * 8 else { continue }
+                let suffix = meridian ? (degree < 0 ? "W" : "E") : (degree < 0 ? "S" : "N")
+                let text = degree == 0 ? (meridian ? "0° lon" : "0° lat") : "\(abs(degree))°\(suffix)"
+                let points = lines[index].points
+                for fraction in fractions {
+                    let p = points[Int(Double(points.count) * fraction)]
+                    let x = max(inset, min(p.x + inset * 0.3, frame.width - inset * 6))
+                    let y = min(frame.height - inset, max(inset * 1.5, p.y - inset * 0.3))
+                    let box = CGRect(x: x - size * 0.2, y: y - size * 1.2, width: size * (Double(text.count) * 0.7 + 0.4), height: size * 1.6)
+                    if occupied.contains(where: { $0.intersects(box) }) { continue }
+                    lines[index].text = text; lines[index].captionPosition = PixelPoint(x, y)
+                    occupied.append(box)
+                    break
+                }
+                result += lines
+            }
+        }
+        return result
+    }
+    private static func terminator(sun: SIMD3<Double>, calibration: Calibration, frame: CGSize) -> [MapLine] {
+        var basis = SIMD3<Double>.zero
+        basis[(0..<3).min { abs(sun[$0]) < abs(sun[$1]) }!] = 1
+        let axis = simd_normalize(simd_cross(sun, basis)), other = simd_cross(sun, axis)
         let step = max(0.05, min(0.5, 180 / .pi / max(calibration.scale, 1))), count = Int(ceil(360 / step))
         let points = (0...count).map { i -> (Double, Double) in let t = Double(i) / Double(count) * 2 * .pi; return coordinates(cos(t) * axis + sin(t) * other) }
-        return projectedLine(points, calibration: calibration)
+        return projectedLine(points, calibration: calibration, clipTo: frame)
     }
-    public static func projectedLine(_ coordinates: [(Double, Double)], calibration: Calibration, major: Bool = false, value: Double = 0, text: String? = nil) -> [MapLine] {
+    public static func projectedLine(_ coordinates: [(Double, Double)], calibration: Calibration, major: Bool = false, value: Double = 0, text: String? = nil, clipTo frame: CGSize? = nil) -> [MapLine] {
         var result: [MapLine] = [], current: [PixelPoint] = []
+        var previous: PixelPoint?
+        func finish() {
+            if current.count > 1 { result.append(MapLine(current, major: major, value: value, text: text)) }
+            current = []
+        }
         for (lat, lon) in coordinates {
             let projected = calibration.geometry.project(latitude: lat, longitude: lon)
-            if projected.visible { current.append(calibration.photoPoint(projected.point)) }
-            else if !current.isEmpty { if current.count > 1 { result.append(MapLine(current, major: major, value: value, text: text)) }; current = [] }
+            let point = calibration.photoPoint(projected.point)
+            guard projected.visible, point.isFinite else { finish(); previous = nil; continue }
+            guard let frame else { current.append(point); continue }
+            defer { previous = point }
+            guard let previous, let (start, end) = clip(previous, point, to: frame) else { finish(); continue }
+            if let last = current.last, hypot(last.x - start.x, last.y - start.y) > 1e-5 { finish() }
+            if current.isEmpty { current.append(start) }
+            current.append(end)
         }
-        if current.count > 1 { result.append(MapLine(current, major: major, value: value, text: text)) }
+        finish()
         return result
+    }
+    /// Liang–Barsky also retains a crossing when both endpoints are outside a crop.
+    static func clip(_ a: PixelPoint, _ b: PixelPoint, to frame: CGSize) -> (PixelPoint, PixelPoint)? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        var low = 0.0, high = 1.0
+        for (direction, distance) in [(-dx, a.x), (dx, frame.width - a.x), (-dy, a.y), (dy, frame.height - a.y)] {
+            if abs(direction) < 1e-12 {
+                if distance < 0 { return nil }
+            } else if direction < 0 { low = max(low, distance / direction) }
+            else { high = min(high, distance / direction) }
+            if low > high { return nil }
+        }
+        return (PixelPoint(a.x + low * dx, a.y + low * dy), PixelPoint(a.x + high * dx, a.y + high * dy))
     }
     public static func colorize(_ raster: HeightRaster, palette: String, photo: PhotoPixels? = nil, style: ProjectStyle = ProjectStyle()) -> PhotoPixels {
         let colors = (palettes[palette] ?? palettes["terrain"]!).map { hex -> [Double] in

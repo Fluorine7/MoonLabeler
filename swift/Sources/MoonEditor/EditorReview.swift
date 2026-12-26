@@ -29,6 +29,7 @@ extension EditorModel {
         if panelTab != 0 { showMask = false }
     }
     func cancelCanvasInteraction() {
+        cancelFeaturePick()
         canvasTool = .pan; placementText = nil; placementFeatureID = nil; canvasInteractionRevision += 1
     }
     var craterSearchResults: [Feature] {

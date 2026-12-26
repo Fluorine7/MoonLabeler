@@ -63,23 +63,41 @@ LimbData limbData(const uint8_t *photo,int width,int height,const uint8_t *mask,
 cv::Mat fit(const cv::Mat &initial,const std::vector<cv::Vec3d> &surface,const std::vector<cv::Point2d> &target,
             const ViewGeometry &g,int sign,double scale,cv::Point2d center,const LimbData &limb,MNTask *task) {
     auto params=initial.clone();double damping=.001;
-    auto predict=[&](const cv::Mat &p){auto result=opticalPredict(p,g,surface,sign);for(auto circle:limb.train)result.push_back(opticalRadial(p,circle,sign));return result;};
+    auto project=[&](const cv::Mat &p) {
+        auto view=g.shifted(p.at<double>(7),p.at<double>(8));
+        std::vector<cv::Point2d> points;
+        points.reserve(surface.size());
+        for(auto point:surface)points.push_back(view.project(point));
+        return points;
+    };
+    auto predict=[&](const cv::Mat &p,const std::vector<cv::Point2d> &points) {
+        std::vector<cv::Point2d> result;
+        result.reserve(points.size()+limb.train.size());
+        for(auto point:points)result.push_back(opticalRadial(p,point,sign));
+        for(auto circle:limb.train)result.push_back(opticalRadial(p,circle,sign));
+        return result;
+    };
     auto targets=[&](const std::vector<cv::Point2d> &p){std::vector<cv::Point2d> query;for(size_t i=surface.size();i<p.size();++i)query.push_back(p[i]*scale+center);
         auto measured=nearest(query,limb.measuredTrain);auto result=target;for(auto pixel:measured)result.push_back((pixel-center)/scale);return result;};
     auto cost=[](double e){return e<3?e*e:6*e-9;};
-    for(int iteration=0;iteration<80;++iteration){check(task);auto predicted=predict(params),observed=targets(predicted);int rows=int(predicted.size())*2;
+    check(task);
+    auto projected=project(params);
+    for(int iteration=0;iteration<80;++iteration){check(task);auto predicted=predict(params,projected),observed=targets(predicted);int rows=int(predicted.size())*2;
         cv::Mat residual(rows,1,CV_64F),jacobian(rows,10,CV_64F),weights(rows,1,CV_64F);double before=0;
         for(size_t i=0;i<predicted.size();++i){auto delta=predicted[i]-observed[i];double error=cv::norm(delta)*scale,importance=i<surface.size()?1.:.25;
             before+=importance*cost(error);residual.at<double>(2*i)=delta.x;residual.at<double>(2*i+1)=delta.y;weights.at<double>(2*i)=weights.at<double>(2*i+1)=importance*std::min(1.,3/std::max(error,1e-8));}
-        for(int column=0;column<10;++column){auto probe=params.clone();probe.at<double>(column)+=1e-5;auto next=predict(probe);
+        for(int column=0;column<10;++column){auto probe=params.clone();probe.at<double>(column)+=1e-5;
+            // Only the two view offsets change the spherical projection.
+            auto next=(column==7 || column==8) ? predict(probe,project(probe)) : predict(probe,projected);
             for(size_t i=0;i<next.size();++i){auto delta=(next[i]-predicted[i])*1e5;jacobian.at<double>(2*i,column)=delta.x;jacobian.at<double>(2*i+1,column)=delta.y;}}
         cv::Mat weighted=jacobian.clone();for(int i=0;i<rows;++i)weighted.row(i)*=weights.at<double>(i);cv::Mat normal=jacobian.t()*weighted,rhs=jacobian.t()*(weights.mul(residual)),delta;
         for(int i=0;i<10;++i)normal.at<double>(i,i)+=damping*std::max(normal.at<double>(i,i),1e-8);
         if(!cv::solve(normal,rhs,delta,cv::DECOMP_CHOLESKY))throw std::runtime_error("目镜校正的分区验证失败。");
         cv::Mat trial=params-delta;trial.at<double>(4)=std::clamp(trial.at<double>(4),0.,.6);for(int i=5;i<7;++i)trial.at<double>(i)=std::clamp(trial.at<double>(i),-.7,.7);
         for(int i=7;i<9;++i)trial.at<double>(i)=std::clamp(trial.at<double>(i),-1.25,1.25);trial.at<double>(9)=std::clamp(trial.at<double>(9),-.3,.3);
-        auto updated=predict(trial),expected=targets(updated);double after=0;for(size_t i=0;i<updated.size();++i)after+=(i<surface.size()?1.:.25)*cost(cv::norm(updated[i]-expected[i])*scale);
-        if(after<before){params=trial;damping=std::max(1e-8,damping/3);if(cv::norm(delta)<1e-7)break;}else if((damping*=10)>1e12)break;
+        auto trialProjected=project(trial);
+        auto updated=predict(trial,trialProjected),expected=targets(updated);double after=0;for(size_t i=0;i<updated.size();++i)after+=(i<surface.size()?1.:.25)*cost(cv::norm(updated[i]-expected[i])*scale);
+        if(after<before){params=trial;projected=std::move(trialProjected);damping=std::max(1e-8,damping/3);if(cv::norm(delta)<1e-7)break;}else if((damping*=10)>1e12)break;
     }return params;
 }
 bool physical(const cv::Mat &p,int sign) {

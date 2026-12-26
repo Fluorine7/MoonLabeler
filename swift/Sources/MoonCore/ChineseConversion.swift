@@ -4,6 +4,7 @@ import Foundation
 public enum ChineseConversion {
     private static let phrases: [String: String] = table("STPhrases")
     private static let characters: [String: String] = table("STCharacters")
+    private static let variants = table("TWVariants").merging(["溼": "濕", "巖": "岩"]) { _, preferred in preferred }
     private static let maximum = phrases.keys.map(\.count).max() ?? 1
     private static func table(_ name: String) -> [String: String] {
         guard let url = Catalog.resource(name, "txt"), let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
@@ -25,6 +26,9 @@ public enum ChineseConversion {
             }
             if !matched { let key = String(chars[index]); output += characters[key] ?? key; index += 1 }
         }
-        return output
+        return output.reduce(into: "") { result, char in
+            let key = String(char)
+            result += variants[key] ?? key
+        }
     }
 }

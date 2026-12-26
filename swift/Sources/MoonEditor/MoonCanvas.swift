@@ -10,6 +10,7 @@ struct CanvasHost: NSViewRepresentable {
     }
     func updateNSView(_ view: MoonCanvas, context: Context) {
         view.model = model
+        view.pickingFeature = model.canvasTool == .featureDetails
         if view.canvasInteractionRevision != model.canvasInteractionRevision {
             view.canvasInteractionRevision = model.canvasInteractionRevision; view.cancelInteraction()
         }
@@ -30,7 +31,7 @@ struct CanvasHost: NSViewRepresentable {
 }
 
 @MainActor
-final class MoonCanvas: PhotoViewport {
+final class MoonCanvas: PhotoViewport, NSViewToolTipOwner {
     override var photo: CGImage? { model?.image }
     weak var model: EditorModel?
     var fitRequest = -1
@@ -45,6 +46,20 @@ final class MoonCanvas: PhotoViewport {
     private var moved = false
     private var draftPoints: [PixelPoint] = []
     private var spaceHeld = false
+    private var featurePress: (id: UUID, start: CGPoint, secondary: Bool)?
+    private var tooltipBounds = CGRect.null
+    var pickingFeature = false {
+        didSet {
+            guard pickingFeature != oldValue else { return }
+            featurePress = nil
+            if pickingFeature {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.pickingFeature else { return }
+                    self.window?.makeFirstResponder(self)
+                }
+            }
+        }
+    }
     private var overlayDrag: String?
     private var maskPreview: CGImage?
     private var maskSnapshot: RecognitionMask?
@@ -65,8 +80,20 @@ final class MoonCanvas: PhotoViewport {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func layout() {
+        super.layout()
+        guard tooltipBounds != bounds else { return }
+        tooltipBounds = bounds
+        removeAllToolTips()
+        addToolTip(bounds, owner: self, userData: nil)
+    }
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        guard let model, featureLabel(at: point) != nil else { return "" }
+        return model.tr("右键查看地形介绍")
+    }
     override func zoom(to requested: CGFloat, at cursor: CGPoint) {
         guard photo != nil else { return }
+        featurePress = nil
         isZooming = true; zoomRefinement?.cancel()
         super.zoom(to: requested, at: cursor)
         zoomRefinement = Task { [weak self] in
@@ -137,7 +164,67 @@ final class MoonCanvas: PhotoViewport {
         addCursorRect(bounds, cursor: model?.placementText == nil && model?.canvasTool == .pan ? .openHand : .crosshair)
     }
 
+    private func featureLabel(at local: CGPoint) -> Annotation? {
+        guard let model, !model.busy, model.showAnnotations, model.placementText == nil,
+              model.canvasTool == .pan || model.canvasTool == .featureDetails,
+              let document = model.displayDocument, document.style.number("label_opacity", 1) > 0 else { return nil }
+        let point = pixel(local)
+        guard CGRect(x: 0, y: 0, width: document.imageWidth, height: document.imageHeight).contains(point) else { return nil }
+        return document.annotations.reversed().first {
+            AnnotationSceneBuilder.visible($0, document: document, scene: model.scene)
+                && SceneRenderer.labelBounds($0, document: document).contains(point)
+                && model.featureForLabel($0) != nil
+        }
+    }
+    private func beginFeatureClick(_ local: CGPoint, secondary: Bool) {
+        featurePress = featureLabel(at: local).map { ($0.id, local, secondary) }
+    }
+    private func finishFeatureClick(_ event: NSEvent) {
+        let press = featurePress
+        featurePress = nil
+        let local = convert(event.locationInWindow, from: nil)
+        guard let press, hypot(local.x - press.start.x, local.y - press.start.y) <= 2,
+              let label = featureLabel(at: local), label.id == press.id else { return }
+        if press.secondary {
+            let menu = detailsMenu(for: label)
+            NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+                menu.popUp(positioning: nil, at: local, in: self)
+            }
+        } else if model?.canvasTool == .featureDetails,
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+            model?.showFeatureDetails(label)
+        }
+    }
+    func detailsMenu(for label: Annotation) -> NSMenu {
+        let menu = NSMenu()
+        let item = menu.addItem(withTitle: model?.tr("查看地形介绍") ?? "", action: #selector(openDetails(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = label.id
+        return menu
+    }
+    @objc private func openDetails(_ sender: NSMenuItem) {
+        guard let model, let id = sender.representedObject as? UUID,
+              let label = model.document?.annotations.first(where: { $0.id == id }) else { return }
+        model.showFeatureDetails(label)
+    }
+    override func rightMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        beginFeatureClick(convert(event.locationInWindow, from: nil), secondary: true)
+    }
+    override func rightMouseDragged(with event: NSEvent) {
+        guard let start = featurePress?.start else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        if hypot(local.x - start.x, local.y - start.y) > 2 { featurePress = nil }
+    }
+    override func rightMouseUp(with event: NSEvent) {
+        if featurePress?.secondary == true { finishFeatureClick(event) }
+    }
+    override func resignFirstResponder() -> Bool {
+        featurePress = nil
+        return super.resignFirstResponder()
+    }
     override func mouseDown(with event: NSEvent) {
+        featurePress = nil
         guard let model, !model.busy, let document = model.displayDocument else { return }
         window?.makeFirstResponder(self)
         let local = convert(event.locationInWindow, from: nil), point = pixel(local)
@@ -152,7 +239,7 @@ final class MoonCanvas: PhotoViewport {
                 draftPoints.append(PixelPoint(point.x, point.y))
                 if event.clickCount == 2, draftPoints.count >= 3 { model.commitMask(MaskStroke(kind: "polygon", points: draftPoints)); draftPoints = [] }
                 needsDisplay = true; return
-            case .pan: break
+            case .pan, .featureDetails: break
             }
         }
         if model.placementText != nil {
@@ -161,11 +248,22 @@ final class MoonCanvas: PhotoViewport {
             }
             return
         }
+        if !spaceHeld, event.modifierFlags.contains(.control) {
+            beginFeatureClick(local, secondary: true)
+            return
+        }
         if !spaceHeld, model.candidateOverlaysVisible,
            let candidate = model.craterCandidates.reversed().first(where: { hypot($0.center.x - point.x, $0.center.y - point.y) <= 12 / scale }) {
             model.selectedCandidate = candidate.id; model.selectedID = nil; needsDisplay = true; return
         }
         documentStart = model.document; dragStart = local; originStart = origin; positionStart = nil; moved = false; overlayDrag = nil
+        if model.canvasTool == .featureDetails, !event.modifierFlags.contains(.command) {
+            if !spaceHeld, event.modifierFlags.intersection([.option, .shift]).isEmpty {
+                beginFeatureClick(local, secondary: false)
+            }
+            NSCursor.closedHand.push()
+            return
+        }
         if event.modifierFlags.contains(.command), let scene = model.scene {
             if document.style.bool("overview_enabled"), scene.overview != nil, SceneRenderer.overviewRect(document).contains(point) { overlayDrag = "overview_position"; positionStart = PixelPoint(SceneRenderer.overviewRect(document).minX, SceneRenderer.overviewRect(document).minY); return }
             if let legend = SceneRenderer.visibleLegendRect(document, scene: scene), legend.contains(point) { overlayDrag = "legend_position"; positionStart = PixelPoint(legend.minX, legend.minY); return }
@@ -180,13 +278,14 @@ final class MoonCanvas: PhotoViewport {
         if let hit {
             anchorDrag = event.modifierFlags.contains(.option)
             if event.modifierFlags.contains(.command) { positionStart = anchorDrag ? hit.anchor : hit.position }
-            if event.clickCount == 2 { documentStart = nil; positionStart = nil; editText(hit); return }
+            if event.clickCount == 2, model.canvasTool != .featureDetails { documentStart = nil; positionStart = nil; editText(hit); return }
         }
         if positionStart == nil { NSCursor.closedHand.push() }
         needsDisplay = true
     }
     override func mouseDragged(with event: NSEvent) {
         guard let model, !model.busy else { return }
+        if featurePress?.secondary == true { rightMouseDragged(with: event); return }
         let local = convert(event.locationInWindow, from: nil)
         if !spaceHeld, model.canvasTool == .paint || model.canvasTool == .erase {
             let point = pixel(local)
@@ -197,6 +296,7 @@ final class MoonCanvas: PhotoViewport {
         let dx = local.x - dragStart.x, dy = local.y - dragStart.y
         moved = moved || hypot(dx, dy) > 2
         guard moved else { return }
+        featurePress = nil
         if let positionStart {
             let point = PixelPoint(positionStart.x + dx / scale, positionStart.y + dy / scale)
             if let overlayDrag {
@@ -234,9 +334,11 @@ final class MoonCanvas: PhotoViewport {
         model?.overlayPreview = nil
         if documentStart != nil && positionStart == nil { NSCursor.pop() }
         documentStart = nil; positionStart = nil
+        if featurePress != nil { finishFeatureClick(event) }
         needsDisplay = true
     }
     func cancelInteraction() {
+        featurePress = nil
         if let previous = documentStart {
             if positionStart != nil { if overlayDrag == nil { model?.document = previous } }
             else { NSCursor.pop() }
@@ -254,6 +356,9 @@ final class MoonCanvas: PhotoViewport {
         case 36, 76:
             if model.canvasTool == .polygon, draftPoints.count >= 3 { model.commitMask(MaskStroke(kind: "polygon", points: draftPoints)); draftPoints = []; needsDisplay = true }
         case 53:
+            if model.canvasTool == .featureDetails {
+                model.cancelFeaturePick(); cancelInteraction(); return
+            }
             model.placementText = nil; model.placementFeatureID = nil; model.selectedID = nil
             model.cancelCanvasInteraction(); cancelInteraction()
             model.status = "已取消放置。"

@@ -26,9 +26,9 @@ import MoonCore
         language == "English" ? english : InterfaceText.translate(chinese, language: language)
     }
     static func show(language: String) {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? Catalog.version
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let alert = NSAlert(); alert.messageText = "MoonLabeler Swift \(version)" + (build.isEmpty ? "" : " (\(build))")
+        let alert = NSAlert(); alert.messageText = "MoonLabeler Swift \(version)" + (build.isEmpty || build == version ? "" : " (\(build))")
         alert.addButton(withTitle: translated("关闭", "Close", language: language))
         alert.addButton(withTitle: translated("完整致谢", "Full acknowledgements", language: language))
         alert.addButton(withTitle: translated("第三方声明", "Third-party notices", language: language))

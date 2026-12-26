@@ -370,6 +370,11 @@ final class CanvasRenderCacheTests: XCTestCase {
             for scale in [1.05, 1.1, 1.2] { _ = try render(image, document: document, scene: scene, cache: cache, scale: scale) }
             XCTAssertEqual(cache.rasterizationCount, 1, "Small art zoom changes must reuse a sharp backing-resolution cache")
             let origin = CGPoint(x: -18, y: -125), scale = 3.0
+            for step in [1.5, 2.0, scale] {
+                _ = try render(image, document: document, scene: scene, cache: cache, origin: origin, scale: step)
+                XCTAssertTrue(cache.needsRefinement, "The first frame must schedule a sharp redraw even without a gesture phase")
+                XCTAssertEqual(cache.rasterizationCount, 1, "Rapid scale changes should not generate tiles at obsolete scales")
+            }
             var final: PhotoPixels?
             for _ in 0..<80 {
                 final = try render(image, document: document, scene: scene, cache: cache, origin: origin, scale: scale)

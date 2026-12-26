@@ -11,6 +11,6 @@ The native application incorporates these additional components:
 - ERFA 2.0.1 (NumFOCUS Foundation): BSD licence; derived, with permission, from the IAU SOFA library. See `Licenses/ERFA.txt`. ERFA and this application are not the IAU SOFA library.
 - CFITSIO 4.6.4 (NASA / HEASARC): FITS file reading. See `Licenses/CFITSIO.txt`.
 - libarchive: macOS supplies the library at runtime; copied public headers retain their copyright and BSD notices in `Native/vendor/libarchive/`. Those headers are included with the application notices.
-- OpenCC Simplified-to-Traditional character and phrase dictionaries: see `Licenses/OpenCC.txt`. Only dictionary data is used; conversion runs in Swift.
+- OpenCC character, phrase and Taiwan variant dictionaries (`STCharacters`, `STPhrases`, `TWVariants`) are covered by `Licenses/OpenCC.txt`. Conversion runs in Swift.
 
 Scientific data are separate from executable code: JPL DE421 and NAIF lunar orientation kernels, the USGS/IAU and LPND name data, NASA SVS albedo and hourly frames, and LRO/LOLA DEM. The default personal build bundles the basic DEM and ephemeris for offline use. Higher-resolution DEM and downloaded NASA frames remain user-managed data.

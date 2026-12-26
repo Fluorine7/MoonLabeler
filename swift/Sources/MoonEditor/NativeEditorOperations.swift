@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 import MoonCore
 
-enum CanvasTool: Equatable { case pan, paint, erase, polygon, anchor(String), candidateCenter(Int) }
+enum CanvasTool: Equatable { case pan, featureDetails, paint, erase, polygon, anchor(String), candidateCenter(Int) }
 
 @MainActor
 extension EditorModel {
@@ -114,9 +114,10 @@ extension EditorModel {
         guard let snapshot = document, let image else { return }
         busy = true; taskStatus = "计算 JPL DE421 月球位置…"
         let token = ComputeTask(); nativeTask = token
-        operation = Task {
-            defer { busy = false; nativeTask = nil; operation = nil; taskStatus = "" }
+        operation = Task { [self] in
             do {
+                // Release progress before the error handler enters AppKit's modal run loop.
+                defer { busy = false; nativeTask = nil; operation = nil; taskStatus = "" }
                 var snapshot = snapshot
                 let photo = try await Task.detached { try PhotoPixels(image) }.value
                 let geometry = try await Task.detached { try NativeCompute.ephemeris(utc: snapshot.state.utc, latitude: snapshot.state.latitude, longitude: snapshot.state.longitude) }.value
@@ -125,7 +126,12 @@ extension EditorModel {
                 let cachedDEM = Catalog.resource("LDEM_16", "LBL")?.path ?? DataStore.cache.appendingPathComponent("terrain/LDEM_16.LBL").path
                 let existingDEM = FileManager.default.fileExists(atPath: currentDEM) ? currentDEM : FileManager.default.fileExists(atPath: cachedDEM) ? cachedDEM : nil
                 if let existingDEM { snapshot.state.terrainPath = existingDEM }
-                let progress: @Sendable (String) -> Void = { [weak self] message in Task { @MainActor in self?.taskStatus = message } }
+                let progress: @Sendable (String) -> Void = { [weak self] message in
+                    Task { @MainActor in
+                        guard let self, self.nativeTask === token, !token.isCancelled else { return }
+                        self.taskStatus = message
+                    }
+                }
                 var result: IdentificationResult
                 do {
                     result = try await Task.detached(priority: .userInitiated) {
@@ -175,9 +181,14 @@ extension EditorModel {
                     taskStatus = "正在准备 LOLA DEM…"; url = try await demURL(snapshot, token: token); snapshot.state.terrainPath = url!.path
                 } else if !snapshot.state.terrainPath.isEmpty, FileManager.default.fileExists(atPath: snapshot.state.terrainPath) { url = URL(fileURLWithPath: snapshot.state.terrainPath) }
                 let immutable = snapshot, demPath = url, features = self.features, display = displayImage
+                let cached = scene, sourceRevision = mapSourceRevision
                 let result = try await Task.detached(priority: .userInitiated) {
                     let photo = try PhotoPixels(image), dem = try demPath.map { try ElevationMap(url: $0) }
-                    return try AnnotationSceneBuilder.build(document: immutable, photo: photo, features: features, dem: dem, task: token, measure: AnnotationRenderer.measure, captionBounds: SceneRenderer.labelBounds, configureCaption: { SceneRenderer.configureCaption($0, feature: $1, document: $2) }, displayPhoto: display.map { try PhotoPixels($0) })
+                    return try AnnotationSceneBuilder.build(document: immutable, photo: photo, features: features, dem: dem, task: token,
+                        measure: AnnotationRenderer.measure, captionBounds: SceneRenderer.labelBounds,
+                        configureCaption: { SceneRenderer.configureCaption($0, feature: $1, document: $2) },
+                        displayPhoto: immutable.style.isArt ? try display.map { try PhotoPixels($0) } : nil,
+                        reusingScene: cached, sourceRevision: sourceRevision)
                 }.value
                 try token.check(); try Task.checkCancellation()
                 if !initialLoad, let current = document { remember(current) }
@@ -313,6 +324,7 @@ extension EditorModel {
             defer { busy = false; nativeTask = nil; operation = nil; taskStatus = "" }
             do {
                 let url = try await DataStore.basicDEM(task: token)
+                mapSourceRevision = UUID()
                 if var document { document.state.terrainPath = url.path; self.document = document } else { referenceState.terrainPath = url.path }
                 status = "LOLA DEM 已缓存，可离线使用。"
             } catch is CancellationError { status = "已取消下载。" }
@@ -322,7 +334,7 @@ extension EditorModel {
     func importDEM() {
         let panel = NSOpenPanel(); panel.title = "导入 LOLA DEM（LBL、IMG 或 NPZ）"; panel.allowsOtherFileTypes = true
         guard NativeDialogs.run(panel) == .OK, let url = panel.url else { return }
-        do { _ = try ElevationMap(url: url); editState { $0.terrainPath = url.path }; status = "已导入 \(url.lastPathComponent)" }
+        do { _ = try ElevationMap(url: url); mapSourceRevision = UUID(); editState { $0.terrainPath = url.path }; status = "已导入 \(url.lastPathComponent)" }
         catch { show(error) }
     }
     func renderRegion() {

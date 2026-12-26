@@ -2,6 +2,54 @@
 import Foundation
 import MoonCore
 
+private enum TaiwanInterface {
+    private struct Table: Decodable {
+        let strings: [String: String]
+        let phrases: [String: String]
+    }
+    private static let table: Table = {
+        guard let url = Catalog.resource("ui_zh_TW", "json"),
+              let table = try? JSONDecoder().decode(Table.self, from: Data(contentsOf: url)) else {
+            return Table(strings: [:], phrases: [:])
+        }
+        return table
+    }()
+    private static let phrases = try? NSRegularExpression(pattern: table.phrases.keys.sorted { $0.count > $1.count }
+        .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|"))
+    private static let protected = try! NSRegularExpression(
+        pattern: #"(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\\/]{2}|/(?=[A-Za-z0-9_.~-]))[^\s'"“”「」()（）：:；;，,。]+|[^\s'"“”「」()（）：:；;，,。\\/]+\.(?:png|jpe?g|tiff?|fits?|fts|svg|csv|moonlabel|moonswift|lbl|img|npz|json|ini|txt|md|py|log)\b"#,
+        options: .caseInsensitive)
+    private static let cache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>(); cache.countLimit = 1024; return cache
+    }()
+    private static func segment(_ text: String) -> String {
+        guard !text.isEmpty else { return "" }
+        let converted = ChineseConversion.traditional(text)
+        guard let phrases else { return converted }
+        let output = NSMutableString(string: converted)
+        // Resolve the longest term first, without translating replacements again.
+        for match in phrases.matches(in: converted, range: NSRange(location: 0, length: output.length)).reversed() {
+            if let value = table.phrases[output.substring(with: match.range)] {
+                output.replaceCharacters(in: match.range, with: value)
+            }
+        }
+        return output as String
+    }
+    static func translate(_ text: String) -> String {
+        if let exact = table.strings[text] { return exact }
+        if let cached = cache.object(forKey: text as NSString) { return cached as String }
+        var result = "", start = text.startIndex
+        for match in protected.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range, in: text) else { continue }
+            result += segment(String(text[start..<range.lowerBound])) + text[range]
+            start = range.upperBound
+        }
+        result += segment(String(text[start...]))
+        cache.setObject(result as NSString, forKey: text as NSString)
+        return result
+    }
+}
+
 enum InterfaceText {
     static let languages = ["简体中文", "繁體中文", "English"]
     static let english: [String: String] = {
@@ -12,6 +60,7 @@ enum InterfaceText {
             for (key, value) in entries { if let text = value.string { result[key] = text } }
         }
         let native = [
+            "正在重新验证局部月面纹理…": "Rechecking the local lunar surface texture…",
             "正在读取照片与工程…": "Reading photo and project…",
             "已中止读取，保留原有照片和工程。": "Reading cancelled; the current photo and project were kept.",
             "正在重新排布标签…": "Reflowing labels…",
@@ -124,7 +173,7 @@ enum InterfaceText {
         }
     }()
     static func translate(_ text: String, language: String) -> String {
-        if language == "繁體中文" { return ChineseConversion.traditional(text) }
+        if language == "繁體中文" { return TaiwanInterface.translate(text) }
         if language == "English" {
             if let translated = english[text], !translated.isEmpty { return translated }
             for (regex, names, template) in templates {
@@ -142,6 +191,7 @@ enum InterfaceText {
 @MainActor extension EditorModel {
     func setInterfaceLanguage(_ language: String) {
         guard !busy, InterfaceText.languages.contains(language) else { return }
+        if language != uiLanguage { featureDetailsWindow?.close() }
         UserDefaults.standard.set(language, forKey: "swift-ui-language")
         uiLanguage = language
     }

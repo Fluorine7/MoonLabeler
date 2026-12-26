@@ -6,6 +6,35 @@ import SwiftUI
 @testable import MoonEditor
 
 final class ReferenceWorkflowTests: XCTestCase {
+    @MainActor func testAutomaticFailureEndsProgressBeforeShowingTheAlert() async throws {
+        let (model, _, _) = try makeModel()
+        // Fail during the automatic operation, before starting the expensive tile search.
+        model.document?.state.terrainPath = Catalog.demoURL.path
+        model.markClean()
+        let original = model.document
+        let observation = ReferenceModalObservation()
+        let timer = Timer(timeInterval: 0.01, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let window = NSApp.modalWindow else { return }
+                observation.count += 1
+                XCTAssertFalse(model.busy)
+                XCTAssertTrue(model.taskStatus.isEmpty)
+                XCTAssertNil(model.nativeTask)
+                XCTAssertNil(model.operation)
+                NSApp.stopModal(withCode: .cancel)
+                window.orderOut(nil)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        RunLoop.main.add(timer, forMode: .common)
+        defer { timer.invalidate() }
+        model.startAutomatic()
+        await model.operation?.value
+        XCTAssertEqual(observation.count, 1)
+        XCTAssertEqual(model.document, original)
+        XCTAssertFalse(model.dirty)
+    }
+
     func testLocalReferenceRegistersTheBundledPhotoThroughTheEditor() async throws {
         let observation = await MainActor.run { ReferenceModalObservation() }
         let (model, original, timer) = try await MainActor.run {

@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 
+/// Accumulate the initial dead zone once per gesture, independent of event frequency.
+struct ScrollZoom {
+    private var last: TimeInterval?
+    private var pending: CGFloat? = 0
+
+    mutating func steps(x: CGFloat, y: CGFloat, precise: Bool, phase: NSEvent.Phase,
+                        momentum: NSEvent.Phase, time: TimeInterval) -> CGFloat {
+        if !momentum.isEmpty || !phase.intersection([.ended, .cancelled]).isEmpty {
+            last = nil
+            return 0
+        }
+        guard precise || !phase.isEmpty else { last = nil; return y }
+        let continuing = last.map { time >= $0 && time - $0 <= 0.180 } ?? false
+        if phase.contains(.began) || !continuing { pending = 0 }
+        last = time
+        guard abs(y) > abs(x) else { return 0 }
+        guard let distance = pending else { return y / 120 }
+        let sum = distance + y
+        guard abs(sum) > 12 else { pending = sum; return 0 }
+        pending = nil
+        return (sum > 0 ? sum - 12 : sum + 12) / 120
+    }
+}
+
 /// Pan and zoom in photograph coordinates, shared by the editor and DEM preview.
 @MainActor
 class PhotoViewport: NSView {
@@ -10,6 +34,7 @@ class PhotoViewport: NSView {
     var fitsWindow = true
     private var panStart: CGPoint?
     private var panOrigin = CGPoint.zero
+    private var scrollZoom = ScrollZoom()
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override var wantsDefaultClipping: Bool { true }
@@ -22,14 +47,17 @@ class PhotoViewport: NSView {
     }
     func zoom(to requested: CGFloat, at cursor: CGPoint) {
         guard photo != nil else { return }
-        let next = min(max(requested, 0.01), 16), imagePoint = pixel(cursor)
+        let next = min(max(requested, 0.01), 30), imagePoint = pixel(cursor)
         origin = CGPoint(x: cursor.x - imagePoint.x * next, y: cursor.y - imagePoint.y * next)
         scale = next; fitsWindow = false; publishZoom(); needsDisplay = true
     }
     func pixel(_ point: CGPoint) -> CGPoint { CGPoint(x: (point.x - origin.x) / scale, y: (point.y - origin.y) / scale) }
     func publishZoom() {}
     override func scrollWheel(with event: NSEvent) {
-        zoom(to: scale * exp(event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.012 : 0.08)), at: convert(event.locationInWindow, from: nil))
+        let steps = scrollZoom.steps(x: event.scrollingDeltaX, y: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas,
+                                     phase: event.phase, momentum: event.momentumPhase, time: event.timestamp)
+        guard steps != 0 else { return }
+        zoom(to: scale * pow(1.2, steps), at: convert(event.locationInWindow, from: nil))
     }
     override func magnify(with event: NSEvent) { zoom(to: scale * max(0.1, 1 + event.magnification), at: convert(event.locationInWindow, from: nil)) }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }

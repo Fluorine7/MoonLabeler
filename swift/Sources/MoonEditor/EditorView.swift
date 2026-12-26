@@ -120,7 +120,7 @@ final class WindowBridge: NSObject, NSWindowDelegate {
             Task { await operation?.value; sender.performClose(nil) }; return false
         }
         let accepted = model?.acceptWindowClose() ?? true
-        if accepted { model?.closeReferencePreview() }
+        if accepted { model?.closeReferencePreview(); model?.featureDetailsWindow?.close() }
         return accepted
     }
 }

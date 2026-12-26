@@ -13,6 +13,7 @@ void mn_task_destroy(MNTask *task);
 void mn_free(void *allocation);
 char *mn_binary_contours(const uint8_t *mask, int width, int height, char error[1024]);
 uint8_t *mn_resize_rgba(const uint8_t *photo, int width, int height, int output_width, int output_height, char error[1024]);
+int mn_atlas_foreground(const uint8_t *photo, int width, int height, uint8_t samples[3240]);
 uint8_t *mn_read_jpeg(const char *path, int *width, int *height, char error[1024]);
 // Geometry: observer/right/north/sun (four xyz vectors), distance in km.
 int mn_ephemeris(const char *kernel_directory, const char *utc, double latitude, double longitude,
@@ -69,7 +70,7 @@ int mn_dense_agreement(const uint8_t *reference, int rw, int rh, const uint8_t *
 // Validated physical view refinement. Geometry is updated only after spatial holdouts pass.
 int mn_refine_view(const double geometry[13], const double matrix[6], const double *source,
                    const double *target, const double *surface_override, int count, int width, int height, double view_bound, int camera_only,
-                   double updated_geometry[13], double updated_matrix[6], double evidence[6], char error[1024]);
+                   double updated_geometry[13], double updated_matrix[6], double evidence[7], double validation[36], char error[1024]);
 int mn_eyepiece(const double geometry[13], const double projection[6], const double camera[6],
                 const double *source, const double *target, int count, int rigid_inliers, double rigid_coverage,
                 const uint8_t *photo, int width, int height, int channels, const uint8_t *mask,

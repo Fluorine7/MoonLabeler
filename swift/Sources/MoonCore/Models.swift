@@ -17,6 +17,10 @@ public struct Feature: Codable, Identifiable, Equatable, Sendable {
     public let diameter: Double
     public let kind: String
     public var aliases: [String]?
+    public var origin: String?
+    public var approvalYear: Int?
+    public var landingDateUTC: String?
+    public var landingSource: URL?
     public var searchText: String { ([name, chinese, id] + (aliases ?? [])).map { $0 + " " + ChineseConversion.traditional($0) }.joined(separator: " ") }
 
     public func caption(_ language: NameLanguage) -> String {
@@ -119,6 +123,7 @@ public enum MoonError: LocalizedError {
 }
 
 public enum Catalog {
+    public static let version = resource("VERSION", "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     public static var resourceDirectory: URL { Bundle.module.resourceURL! }
     public static func resource(_ name: String, _ extensionName: String) -> URL? {
         Bundle.module.url(forResource: name, withExtension: extensionName)

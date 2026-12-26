@@ -24,6 +24,13 @@ double correlation(const cv::Mat &a,const cv::Mat &b,const cv::Mat &mask) {
 }
 }
 
+extern "C" int mn_atlas_foreground(const uint8_t *photo,int width,int height,uint8_t samples[3240]) {
+    try {
+        cv::Mat output(54,60,CV_8U,samples);
+        cv::resize(gray(photo,width,height,4),output,output.size(),0,0,cv::INTER_AREA);
+        return 1;
+    } catch(...) { return 0; }
+}
 extern "C" double *mn_gaussian_f64(const double *values,int width,int height,double sigma) {
     try { cv::Mat output;cv::GaussianBlur(cv::Mat(height,width,CV_64F,const_cast<double *>(values)),output,cv::Size(),sigma);
         auto *result=(double *)malloc(size_t(width)*height*sizeof(double));if(result)memcpy(result,output.ptr<double>(),size_t(width)*height*sizeof(double));return result;
@@ -337,7 +344,7 @@ extern "C" uint8_t *mn_albedo_atlas(const uint8_t *texture,int width,int height,
         if(validFraction)*validFraction=double(valid)/(double(size)*size);return result;
     }catch(const std::exception &e){problem(error,e);return nullptr;}
 }
-extern "C" int mn_refine_view(const double geometry[13],const double original[6],const double *source,const double *target,const double *surfaceOverride,int count,int width,int height,double bound,int cameraOnly,double updatedGeometry[13],double updatedMatrix[6],double evidence[6],char error[1024]) {
+extern "C" int mn_refine_view(const double geometry[13],const double original[6],const double *source,const double *target,const double *surfaceOverride,int count,int width,int height,double bound,int cameraOnly,double updatedGeometry[13],double updatedMatrix[6],double evidence[7],double validation[36],char error[1024]) {
     try {
         if(count<40)return 0;ViewGeometry g(geometry);auto matrix=affine(original);cv::Mat inverse;cv::invertAffineTransform(matrix,inverse);
         std::vector<cv::Vec3d> surface;std::vector<cv::Point2d> targets;std::vector<cv::Point2f> domain;std::vector<int> cells;
@@ -351,11 +358,13 @@ extern "C" int mn_refine_view(const double geometry[13],const double original[6]
             if(baseline.empty()||candidate.empty()||hypot(candidate.at<double>(0)-fit.at<double>(0),candidate.at<double>(1)-fit.at<double>(1))>.35)return 0;
             double before;if(cameraOnly){std::vector<cv::Point2d> raw;for(int i=0;i<count;++i)if(cells[i]==cell)raw.emplace_back(source[2*i],source[2*i+1]);before=rms(raw,ht);}else before=rms(predict(baseline,g,matrix,hold),ht);
             double after=rms(predict(candidate,g,matrix,hold),ht);if(after>before*1.1+.25)return 0;
+            validation[4*folds]=cell;validation[4*folds+1]=hold.size();
+            validation[4*folds+2]=before;validation[4*folds+3]=after;
             ++folds;if(after<before)++improved;total+=(int)hold.size();beforeSum+=before*before*hold.size();afterSum+=after*after*hold.size();
         }
         if(folds<4||improved<.75*folds)return 0;double before=sqrt(beforeSum/total),after=sqrt(afterSum/total);if(after>before*.85||before-after<.25)return 0;
         auto shifted=g.shifted(fit.at<double>(0),fit.at<double>(1));shifted.store(updatedGeometry);double c=cos(fit.at<double>(3)),s=sin(fit.at<double>(3)),scale=exp(fit.at<double>(2));cv::Mat camera=(cv::Mat_<double>(2,2)<<scale*c,-scale*s,scale*s,scale*c);cv::Mat updated=camera*matrix;updated.at<double>(0,2)+=fit.at<double>(4);updated.at<double>(1,2)+=fit.at<double>(5);memcpy(updatedMatrix,updated.ptr<double>(),6*sizeof(double));
-        evidence[0]=rms(predict(fit,g,matrix,surface),targets);evidence[1]=coverage;evidence[2]=before;evidence[3]=after;evidence[4]=fit.at<double>(0);evidence[5]=fit.at<double>(1);return 1;
+        evidence[0]=rms(predict(fit,g,matrix,surface),targets);evidence[1]=coverage;evidence[2]=before;evidence[3]=after;evidence[4]=fit.at<double>(0);evidence[5]=fit.at<double>(1);evidence[6]=folds;return 1;
     }catch(const std::exception &e){problem(error,e);return 0;}
 }
 

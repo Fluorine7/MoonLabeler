@@ -283,16 +283,24 @@ public enum NativeCompute {
         return (0..<Int(count)).map { i in let c = result[i]; return CraterCandidate(id: i, center: PixelPoint(c.x, c.y), major: c.major, minor: c.minor, angle: c.angle, support: c.support) }
     }
     public static func refine(geometry: MoonGeometry, matrix: [[Double]], match: RegistrationResult,
-                              width: Int, height: Int, bound: Double = 1.25, surface: [SIMD3<Double>]? = nil, cameraOnly: Bool = false) throws -> (MoonGeometry, [[Double]], [Double])? {
+                              width: Int, height: Int, bound: Double = 1.25, surface: [SIMD3<Double>]? = nil, cameraOnly: Bool = false,
+                              validation: (([JSONValue]) -> Void)? = nil) throws -> (MoonGeometry, [[Double]], [Double])? {
         var outputGeometry = [Double](repeating: 0, count: 13), outputMatrix = [Double](repeating: 0, count: 6)
-        var evidence = [Double](repeating: 0, count: 6), error = nativeError()
+        var evidence = [Double](repeating: 0, count: 7), error = nativeError()
+        var folds = [Double](repeating: 0, count: 36)
         let vertices = surface?.flatMap { [$0.x, $0.y, $0.z] } ?? []
         let status = vertices.withUnsafeBufferPointer { buffer in
             mn_refine_view(geometry.native, matrix.flatMap { $0 }, match.source.flatMap { [$0.x, $0.y] }, match.target.flatMap { [$0.x, $0.y] },
                            surface == nil ? nil : buffer.baseAddress, Int32(match.source.count), Int32(width), Int32(height), bound, cameraOnly ? 1 : 0,
-                           &outputGeometry, &outputMatrix, &evidence, &error)
+                           &outputGeometry, &outputMatrix, &evidence, &folds, &error)
         }
-        return status != 0 ? (MoonGeometry(native: outputGeometry, utc: geometry.utc), splitMatrix(outputMatrix), evidence) : nil
+        guard status != 0 else { return nil }
+        let count = Int(evidence.removeLast())
+        validation?((0..<count).map { index in
+            .object(["cell": .number(folds[index * 4]), "count": .number(folds[index * 4 + 1]),
+                     "before_px": .number(folds[index * 4 + 2]), "after_px": .number(folds[index * 4 + 3])])
+        })
+        return (MoonGeometry(native: outputGeometry, utc: geometry.utc), splitMatrix(outputMatrix), evidence)
     }
     public static func realignedMatch(reference: PhotoPixels, photo: PhotoPixels, coarse: RegistrationResult, mask: [UInt8]?, task: ComputeTask) throws -> RegistrationResult {
         var result = MNMatch(), error = nativeError(); let masks = mask ?? []

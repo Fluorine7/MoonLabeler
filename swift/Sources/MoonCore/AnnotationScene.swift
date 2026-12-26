@@ -41,7 +41,8 @@ public enum AnnotationSceneBuilder {
                              task: ComputeTask, measure: ((String, Double) -> (Double, Double))? = nil,
                              captionBounds: ((Annotation, MoonDocument) -> CGRect)? = nil,
                              configureCaption: ((Annotation, Feature, MoonDocument) -> Annotation)? = nil,
-                             displayPhoto: PhotoPixels? = nil, reusingScene: AnnotationScene? = nil) throws -> (MoonDocument, AnnotationScene) {
+                             displayPhoto: PhotoPixels? = nil, reusingScene: AnnotationScene? = nil,
+                             sourceRevision: UUID? = nil) throws -> (MoonDocument, AnnotationScene) {
         var document = document
         ProjectCompatibility.captureEdits(&document)
         guard let calibration = document.calibration else { return (document, AnnotationScene()) }
@@ -52,7 +53,11 @@ public enum AnnotationSceneBuilder {
             document.state.legacy["annotation_relief"] = try AnnotationSurface.snapshot(features: features + landings(), camera: calibration, width: document.imageWidth, height: document.imageHeight, dem: dem, task: task)
         }
         let snapshot = document, surface = try AnnotationSurface(document: snapshot)
-        let layers = try reusingScene?.layers ?? MapBuilder.build(document: snapshot, photo: photo, dem: dem, task: task)
+        // A label-only reflow uses the applied scene. Regeneration can change
+        // projection and map settings, so validate each layer independently.
+        let reflow = sourceRevision == nil ? reusingScene : nil
+        let layers = try reflow?.layers ?? MapBuilder.build(document: snapshot, photo: photo, dem: dem, task: task,
+                                                            reusing: reusingScene?.layers, sourceRevision: sourceRevision)
         let overrides = ProjectCompatibility.labelOverrides(snapshot)
         let previous = Dictionary(snapshot.annotations.compactMap { annotation in annotation.featureID.map { ($0, annotation) } }, uniquingKeysWith: { first, _ in first })
         let relief = snapshot.state.legacy["annotation_relief"]?.object ?? [:]
@@ -139,9 +144,9 @@ public enum AnnotationSceneBuilder {
             if let placement = placements[id] { annotation.position = PixelPoint(placement.minX - rect.minX, placement.minY - rect.minY) }
             annotation.visual?.layoutHidden = omitted.contains(id); return annotation
         } + snapshot.annotations.filter { $0.featureID == nil }
-        let overview = style.bool("overview_enabled") ? try reusingScene?.overview ?? OverviewBuilder.build(document: document, task: task) : nil
-        var scene = AnnotationScene(layers: layers, overview: overview, source: dem?.name ?? reusingScene?.source ?? "")
-        if style.isArt, let grayscale = reusingScene?.grayscale { scene.grayscale = grayscale }
+        let overview = style.bool("overview_enabled") ? try reflow?.overview ?? OverviewBuilder.build(document: document, task: task) : nil
+        var scene = AnnotationScene(layers: layers, overview: overview, source: dem?.name ?? reflow?.source ?? "")
+        if style.isArt, let grayscale = reflow?.grayscale { scene.grayscale = grayscale }
         else if style.isArt {
             scene.grayscale = (displayPhoto ?? photo).desaturated()
         }
@@ -160,7 +165,8 @@ public enum AnnotationSceneBuilder {
         return (root.object["sites"]?.array ?? []).compactMap { item in
             let value = item.object
             guard let id = value["id"]?.string, let name = value["name"]?.string, let lat = value["lat"]?.number, let lon = value["lon"]?.number else { return nil }
-            return Feature(id: id, name: name, chinese: value["name_zh"]?.string ?? "", latitude: lat, longitude: lon, diameter: 0, kind: "Landing Site")
+            return Feature(id: id, name: name, chinese: value["name_zh"]?.string ?? "", latitude: lat, longitude: lon, diameter: 0, kind: "Landing Site",
+                           landingDateUTC: value["landing_date_utc"]?.string, landingSource: root.object["source"]?.string.flatMap(URL.init(string:)))
         }
     }
     private static func projectedRim(coordinates: [JSONValue], calibration: Calibration) -> [[PixelPoint]] {
