@@ -278,16 +278,117 @@ def identify_from_atlas(image, geometry, *, allow_eyepiece=True, photo_mask=None
     return _identify_atlas_field(image, geometry, allow_eyepiece=allow_eyepiece, cache=cache, **mask_kwargs(photo_mask))
 
 
+def _atlas_contains_foreground(image, matrix, *, photo_mask=None):
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
+    height, width = gray.shape
+    sample_height = round(height*.93)
+    sample = cv2.resize(gray[:sample_height], (60, 54), interpolation=cv2.INTER_AREA)
+    yy, xx = np.nonzero(sample > 30)
+    foreground = np.column_stack(((xx+.5)*width/60, (yy+.5)*sample_height/54))
+    if photo_mask is not None:
+        foreground = foreground[photo_mask.allows(foreground, image.shape)]
+    if not len(foreground):
+        return True
+    inverse = np.linalg.inv(np.vstack((matrix, [0., 0., 1.])))[:2]
+    return (np.linalg.norm(transform_points(inverse, foreground), axis=1) < 1.015).mean() >= .95
+
+
+def _recover_partial_atlas(image, geometry, reference, projection, prepared, *, photo_mask=None):
+    """Reproject a bright partial field, using the coarse fit only to propose a view."""
+    height, width = image.shape[:2]
+    long_side = max(height, width)
+    if long_side < 1024 or geometry.observer @ geometry.sun < .8:
+        return None
+    factor = 512/long_side
+    small_size = (round(width*factor), round(height*factor))
+    if not min(small_size):
+        return None
+    check_cancelled()
+    small = cv2.resize(image, small_size, interpolation=cv2.INTER_AREA)
+    exclusions = mask_kwargs(photo_mask)
+    seed = auto_register(reference, small, **exclusions)
+    atlas_matrix = np.vstack((projection, [0., 0., 1.]))
+    camera = seed.matrix @ atlas_matrix
+    if (seed.inliers < max(80, .45*seed.matches) or seed.coverage < .25
+            or np.linalg.norm(camera[:, 0]) <= .65*max(small.shape[:2])):
+        return None
+
+    # Rigid inliers favour the locally aligned part of this field. Nearby
+    # mutual matches can test a physical shift on held-out terrain elsewhere.
+    source, target = seed.source_matches, seed.target_matches
+    if source is None or target is None:
+        return None
+    model = transform_points(np.linalg.inv(atlas_matrix)[:2], source)
+    predicted = transform_points(seed.matrix, source)
+    nearby = (np.linalg.norm(model, axis=1) < .92) & (np.linalg.norm(predicted-target, axis=1) < 10)
+    source, predicted, target = source[nearby], predicted[nearby], target[nearby]
+    # Repeated descriptor orientations at either pixel are one observation.
+    _, unique_source = np.unique(np.rint(source*8), axis=0, return_index=True)
+    _, unique_target = np.unique(np.rint(target[unique_source]*8), axis=0, return_index=True)
+    unique = np.sort(unique_source[unique_target])
+    if len(unique) > 1000:
+        unique = unique[np.linspace(0, len(unique)-1, 1000).astype(int)]
+    check_cancelled()
+    fit = refine_view(geometry, camera, predicted[unique], target[unique], small.shape,
+                      max_view_offset_deg=3.)
+    if fit is None:
+        return None
+    details = fit.details
+    if (details["validation_after_px"] > min(1.5, .75*details["validation_before_px"])
+            or sum(fold["count"] for fold in details["validation_folds"]) < 80):
+        return None
+
+    # The accepted pose and pixel residuals come from fresh rigid matches
+    # against a re-rendered atlas, with unchanged original-photo descriptors.
+    rendered, projection = render_atlas(fit.geometry)
+    fresh = auto_register(rendered, image, prepared_photo=prepared, **exclusions)
+    if (fresh.mirrored != seed.mirrored or fresh.inliers < max(80, .60*fresh.matches)
+            or fresh.coverage < .30):
+        return None
+    from .terrain_identification import _pose_difference, terrain_agreement
+    atlas_matrix = np.vstack((projection, [0., 0., 1.]))
+    matrix = fresh.matrix @ atlas_matrix
+    scale = np.array([small.shape[1]/width, small.shape[0]/height])
+    working = fresh.matrix*scale[:, None]
+    working[:, 2] += (scale-1)*.5  # Map original pixel centres to the resized photograph.
+    if _pose_difference(fit.matrix, working @ atlas_matrix, small.shape) > 2:
+        return None
+    if not _atlas_contains_foreground(image, matrix, **exclusions):
+        return None
+    limb = _photographed_limb(image, matrix, fit.geometry, **exclusions)
+    if limb is not None and _limb_error(matrix, fit.geometry, limb) > max(3., limb[1]*.008, limb[2]*4):
+        return None
+    check_cancelled()
+    light, detail = terrain_agreement(cv2.cvtColor(rendered, cv2.COLOR_RGB2GRAY), small, working,
+                                      require_match=False, **exclusions)
+    if light < .60 or detail < .35:
+        return None
+    details.update(working_shape=list(small.shape[:2]), light_correlation=light, detail_correlation=detail)
+    return IdentificationResult(matrix, [], fresh.rms_px, float(fresh.inliers), 0,
+                                "LROC albedo / spatially validated partial field / JPL projection",
+                                fresh.inliers, fresh.coverage, texture_correlation=detail,
+                                projection_geometry=fit.geometry, refinement=details)
+
+
 def _identify_atlas_field(image, geometry, *, allow_eyepiece=True, photo_mask=None, cache=None):
     reference, projection = render_atlas(geometry)
     # Scope features to this unchanged search image. Crops and later searches
     # get their own preparation; only a reference reorientation reuses it.
     prepared = prepare_registration_photo(image, **mask_kwargs(photo_mask))
-    match = auto_register(reference, image, prepared_photo=prepared, **mask_kwargs(photo_mask))
-    # The map search has no user-supplied region, so require more evidence than
-    # the existing manually selected reference matching tool.
-    if match.inliers < 24 or match.inliers/match.matches < .45:
-        raise IdentificationError("纹理对应点太少或过于集中，未采用配准。")
+    try:
+        match = auto_register(reference, image, prepared_photo=prepared, **mask_kwargs(photo_mask))
+        # The blind map search needs stronger evidence than manual region matching.
+        if match.inliers < 24 or match.inliers/match.matches < .45:
+            raise IdentificationError("纹理对应点太少或过于集中，未采用配准。")
+    except ValueError:
+        try:
+            recovered = _recover_partial_atlas(image, geometry, reference, projection, prepared,
+                                               **mask_kwargs(photo_mask))
+        except ValueError:
+            recovered = None
+        if recovered is not None:
+            return recovered
+        raise
     matrix = (np.vstack((match.matrix, [0., 0., 1.])) @ np.vstack((projection, [0., 0., 1.])))[:2]
     limb = _photographed_limb(image, matrix, geometry, **mask_kwargs(photo_mask))
     coverage = match.coverage
@@ -306,19 +407,10 @@ def _identify_atlas_field(image, geometry, *, allow_eyepiece=True, photo_mask=No
         return _eyepiece_or_raise(image, geometry, projection, match, "纹理配准与照片月缘不一致，未采用配准。", limb,
                                   reference=reference, allow_eyepiece=allow_eyepiece, prepared_photo=prepared,
                                   cache=cache, **mask_kwargs(photo_mask))
-    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
-    height, width = gray.shape
-    sample = cv2.resize(gray[:round(height*.93)], (60, 54), interpolation=cv2.INTER_AREA)
-    yy, xx = np.nonzero(sample > 30)
-    foreground = np.column_stack(((xx+.5)*width/60, (yy+.5)*round(height*.93)/54))
-    if photo_mask is not None:
-        foreground = foreground[photo_mask.allows(foreground, image.shape)]
-    if len(foreground):
-        inverse = np.linalg.inv(np.vstack((matrix, [0., 0., 1.])))[:2]
-        if (np.linalg.norm(transform_points(inverse, foreground), axis=1) < 1.015).mean() < .95:
-            return _eyepiece_or_raise(image, geometry, projection, match, "纹理配准与照片中的月盘范围不一致。", limb,
-                                      reference=reference, allow_eyepiece=allow_eyepiece, prepared_photo=prepared,
-                                      cache=cache, **mask_kwargs(photo_mask))
+    if not _atlas_contains_foreground(image, matrix, **mask_kwargs(photo_mask)):
+        return _eyepiece_or_raise(image, geometry, projection, match, "纹理配准与照片中的月盘范围不一致。", limb,
+                                  reference=reference, allow_eyepiece=allow_eyepiece, prepared_photo=prepared,
+                                  cache=cache, **mask_kwargs(photo_mask))
     method = "LROC albedo / symmetric SIFT / JPL projection"
     if refined is not None:
         method += " / spatially validated view refinement"
