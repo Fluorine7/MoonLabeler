@@ -21,7 +21,7 @@ Register lunar photographs, edit terrain labels, and export annotated PNG or SVG
 - **地形介绍**覆盖全部内置地名和着陆点。生成标注后，在「标注」页顶部点「地形介绍」，再点照片上的地名。
 - 加快高程图集生成和图层调节后的标注刷新。繁体中文界面采用台湾常用词。
 
-完整变化见[更新记录](UPDATE_HISTORY.md#01210)，0.12.5 应用包下载入口在[下方](#下载应用--app-downloads)。
+完整变化见[更新记录](UPDATE_HISTORY.md#01210)，0.12.10 应用包下载入口在[下方](#下载应用--app-downloads)。
 
 ### 快速开始
 
@@ -79,7 +79,7 @@ Register lunar photographs, edit terrain labels, and export annotated PNG or SVG
 - **Feature details** covers all bundled feature names and landing sites. Generate annotations, click **Feature details** at the top of **Annotation**, then click a label on the photo.
 - Faster relief-atlas generation and annotation updates after layer adjustments. The Traditional Chinese interface uses Taiwanese terminology.
 
-See the [release notes](UPDATE_HISTORY.md#01210). Version 0.12.5 app downloads are listed [below](#下载应用--app-downloads).
+See the [release notes](UPDATE_HISTORY.md#01210). Version 0.12.10 app downloads are listed [below](#下载应用--app-downloads).
 
 ### Quick start
 
@@ -148,14 +148,14 @@ Recognition can fail with inaccurate times, shadows, blur or distortion. Basic L
 
 ## 下载应用 / App downloads
 
-**0.12.5** 应用包包含月面地形图集、系统字体选择和手机目镜后照片的边缘校正。
+**0.12.10** 应用包改进了近满月局部照片的自动配准，支持离线地形介绍和触控板平滑缩放。
 
-The **0.12.5** apps include Lunar relief atlas, system font selection and limb correction for phone-through-eyepiece photos.
+The **0.12.10** apps improve automatic registration of close-ups taken near full Moon and include offline feature details and smoother trackpad zoom.
 
 | 系统 / Platform | 下载 / Download | 打开方式 / Start |
 | --- | --- | --- |
-| macOS 14.4+, Apple Silicon | [macOS ZIP](https://github.com/Fluorine7/MoonLabeler/releases/download/v0.12.5/MoonLabeler-0.12.5-macos-arm64.zip) | `MoonLabeler.app` |
-| Windows x64 | [Windows ZIP](https://github.com/Fluorine7/MoonLabeler/releases/download/v0.12.5/MoonLabeler-0.12.5-windows-x64.zip) | `MoonLabeler.exe` |
+| macOS 14.4+, Apple Silicon | [macOS ZIP](https://github.com/Fluorine7/MoonLabeler/releases/download/v0.12.10/MoonLabeler-0.12.10-macos-arm64.zip) | `MoonLabeler.app` |
+| Windows x64 | [Windows ZIP](https://github.com/Fluorine7/MoonLabeler/releases/download/v0.12.10/MoonLabeler-0.12.10-windows-x64.zip) | `MoonLabeler.exe` |
 
 完整解压后打开，内置运行环境、FITS 支持和离线星历。Windows 请保留 EXE 旁的 `_internal` 文件夹。Mac 包采用临时签名，首次被拦截时可在“系统设置 → 隐私与安全性”中允许；不支持 Intel Mac。
 

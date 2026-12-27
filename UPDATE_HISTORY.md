@@ -8,6 +8,8 @@
 
 - 修复部分近满月局部照片自动配准失败的问题。首次纹理匹配失败时，程序可在 3° 范围内微调观测方向，用未参与拟合的区域检查误差，再用原图重新匹配并验证明暗和细节。拍摄时间保持不变。 / Fixed automatic registration failures in some close-ups taken near full Moon. If the initial texture match fails, MoonLabeler can adjust the viewing direction by up to 3°, check the fit on held-out regions, then rematch the original photo and verify brightness and detail. The capture time stays unchanged.
 
+本次提供 macOS 14.4 及以上版本（Apple Silicon）与 Windows x64 安装包。从 0.12.5 升级还可获得离线地形介绍、更平滑的触控板缩放和地图刷新优化。 / The macOS 14.4+ (Apple Silicon) and Windows x64 builds also bring offline feature details, smoother trackpad zoom and faster map updates to users upgrading from 0.12.5.
+
 ## 0.12.9
 
 2026-12-08

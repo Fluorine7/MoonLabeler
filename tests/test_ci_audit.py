@@ -51,3 +51,28 @@ def test_auditor_errors_cannot_be_treated_as_unused_code(monkeypatch, report, co
     result = CompletedProcess([], code, json.dumps(report) if output is None else output)
     monkeypatch.setattr(audit_ci.subprocess, "run", lambda *args, **kwargs: result)
     assert audit_ci.main("audit-requirements.txt") == code
+
+
+@pytest.mark.parametrize("component", ["PIL.ImageMath", "_imagingmath.cp312-win_amd64.pyd", None])
+def test_release_checks_embedded_and_native_pillow_files(tmp_path, monkeypatch, component):
+    import sys
+    from types import SimpleNamespace
+
+    modules = {"PIL.Image"}
+    (tmp_path / "_imaging.cp312-win_amd64.pyd").touch()
+    if component == "PIL.ImageMath":
+        modules.add(component)
+    elif component:
+        (tmp_path / component).touch()
+    archive = SimpleNamespace(toc={"PYZ.pyz": ()},
+                              open_embedded_archive=lambda name: SimpleNamespace(toc=modules))
+    monkeypatch.setitem(sys.modules, "PyInstaller.archive.readers",
+                        SimpleNamespace(CArchiveReader=lambda exe: archive))
+    if component:
+        with pytest.raises(RuntimeError, match="ImageMath"):
+            audit_ci.check_frozen_pillow(tmp_path)
+    else:
+        audit_ci.check_frozen_pillow(tmp_path)
+        modules.clear()
+        with pytest.raises(RuntimeError, match="Cannot verify"):
+            audit_ci.check_frozen_pillow(tmp_path)

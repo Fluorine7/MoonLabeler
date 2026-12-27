@@ -22,7 +22,7 @@ import subprocess
 report = {"source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
           "build_host": platform.mac_ver()[0], "minimum_macos": "14.4", "architecture": "arm64",
           "python": platform.python_version(),
-          "qt_binding_source": "f50facb83fc3dc5f3240c854668c7a6dd93871b2",
+          "qt_binding_source": "64a6b68ee0c82fe10e73235113f6362593c33a9a",
           "dependencies": {name: metadata.version(name) for name in
               ("PySide6-Essentials", "shiboken6", "numpy", "Pillow", "imagecodecs", "astropy", "wgpu", "certifi")}}
 Path("build/macos-build-info.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

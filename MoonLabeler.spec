@@ -54,7 +54,10 @@ a = Analysis(
     hookspath=[str(ROOT / "tools" / "pyinstaller-hooks")],
     # astropy.visualization.wcsaxes calls pytest.importorskip("matplotlib") on import and
     # aborts PyInstaller's dependency scan whenever pytest is installed; FITS I/O never needs it.
-    excludes=["tkinter", "matplotlib", "scipy", "IPython", "pytest", "astropy.visualization"],
+    # ImageMath is unused. Exclude both the Python API and the native operators
+    # affected by CVE-2026-137940. The release audit checks the built application.
+    excludes=["tkinter", "matplotlib", "scipy", "IPython", "pytest", "astropy.visualization",
+              "PIL.ImageMath", "PIL._imagingmath"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
