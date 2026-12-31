@@ -45,6 +45,9 @@ private slots:
         QCoreApplication::setApplicationName("DesktopTests");
         QCoreApplication::setApplicationVersion(moon::desktopVersion);
         QSettings().setValue("locale","zh_CN");
+#ifdef Q_OS_MACOS
+        QSettings().remove("showToolbar");
+#endif
         moon::registerLabelFonts();
         moon::protectSettingsFromWheel();
         demo=moon::Project::load(moon::resource("demo.moonlabel"));
@@ -127,7 +130,9 @@ private slots:
     void referencePanel() { testReferencePanel(); }
     void toolbar() {
         moon::Window w;
-        w.setAttribute(Qt::WA_DontShowOnScreen);
+        // A hidden Cocoa window has a synthetic frame and cannot host the
+        // system menu. Use the real content geometry in the native smoke test.
+        if (QGuiApplication::platformName()!="cocoa") w.setAttribute(Qt::WA_DontShowOnScreen);
         w.show();
         QApplication::processEvents();
         auto *example=w.centralWidget()->findChild<QPushButton *>("openExample");
@@ -197,9 +202,33 @@ private slots:
                 QVERIFY(title->geometry().right()<size->x() && size->geometry().right()<details->x());
                 QVERIFY(header->rect().contains(details->geometry()));
                 QRect previous;
-                for (auto name:{"open","openProjectButton","save","export","exportSvgButton",
-                                "actualSize","fitWindow","zoomIn","zoomOut","showLabels","showMask",
-                                "openExample","computeSettings","language","help","credits"}) {
+                QList<const char *> tools{"open","openProjectButton","save","export","exportSvgButton",
+                                          "actualSize","fitWindow","zoomIn","zoomOut"};
+                bool compact=false;
+#ifdef Q_OS_MACOS
+                if (QGuiApplication::platformName()=="cocoa") {
+                    QVERIFY(w.menuBar()->isNativeMenuBar());
+                    QVERIFY(w.menuBar()->toNSMenu());
+                    QCOMPARE(top->mapTo(&w,QPoint()).y(),0);
+                }
+                auto *more=top->findChild<QPushButton *>("toolbarOverflow");
+                QVERIFY(more && more->menu());
+                compact=more->isVisible();
+                if (width==925) QVERIFY(compact);
+                if (width==1440) QVERIFY(!compact);
+                QVERIFY2(top->height()<=36,qPrintable(QString::number(top->height())));
+                if (compact) {
+                    QVERIFY(!language->isVisible());
+                    QCOMPARE(labels->isVisible(),mask->isVisible());
+                    if (code!="en") QVERIFY(labels->isVisible());
+                    if (labels->isVisible()) tools.append({"showLabels","showMask"});
+                    QVERIFY(more->menu()->actions().contains(w.menuBar()->findChild<QAction *>("switchLanguage")));
+                    QCOMPARE(more->menu()->actions().size(),8);
+                    tools.append("toolbarOverflow");
+                }
+#endif
+                if (!compact) tools.append({"showLabels","showMask","openExample","computeSettings","language","help","credits"});
+                for (auto name:tools) {
                     auto *item=top->findChild<QWidget *>(name);
                     QVERIFY2(item && item->isVisible() && item->isEnabled(),name);
                     const auto rect=box(item);
@@ -213,6 +242,7 @@ private slots:
                     previous=rect;
                 }
                 QVERIFY(top->width()-previous.right()<=24);
+                if (compact) continue;
                 const auto a=box(labels), b=box(mask), l=box(language);
                 QVERIFY(b.left()-a.right()-1>=12);
                 QVERIFY(l.left()-b.right()-1>=16);
@@ -265,6 +295,26 @@ private slots:
                 QTest::mouseClick(item,Qt::LeftButton);
                 QCOMPARE(item->isChecked(),before);
             }
+#ifdef Q_OS_MACOS
+            auto *toggle=w.menuBar()->findChild<QAction *>("showToolbar");
+            auto *labelMenu=w.menuBar()->findChild<QAction *>("showLabelsAction");
+            auto *maskMenu=w.menuBar()->findChild<QAction *>("showMaskAction");
+            QVERIFY(toggle && labelMenu && maskMenu && toggle->isChecked());
+            const auto fullHeight=canvas->height();
+            const auto toolHeight=top->height();
+            toggle->trigger();
+            QTRY_VERIFY(!top->isVisible());
+            QTRY_COMPARE(canvas->height(),fullHeight+toolHeight);
+            for (auto *item : {labelMenu,maskMenu}) {
+                const bool before=item->isChecked();
+                item->trigger();
+                QCOMPARE(item==labelMenu ? canvas->view().labels : canvas->view().mask,!before);
+                item->trigger();
+            }
+            toggle->trigger();
+            QTRY_COMPARE(canvas->height(),fullHeight);
+            QVERIFY(top->isVisible());
+#endif
             QCOMPARE(w.document().json,original);
         }
     }

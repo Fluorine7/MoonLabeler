@@ -35,18 +35,45 @@ public:
 // Measuring both groups keeps all buttons reachable with wider translations.
 class EditorToolbar final : public QWidget {
     QBoxLayout *line = new QHBoxLayout(this);
+    QWidget *const toggles;
+    QWidget *const details;
+    QWidget *const overflow;
 public:
-    EditorToolbar(QWidget *commands,QWidget *settings) {
+    EditorToolbar(QWidget *commands,QWidget *settings,QWidget *toggles=nullptr,QWidget *details=nullptr,QWidget *overflow=nullptr)
+        : toggles(toggles),details(details),overflow(overflow) {
         setObjectName("topBar");
         setAttribute(Qt::WA_StyledBackground);
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+#ifdef Q_OS_MACOS
+        // Keep one compact row below the native title bar. The document and
+        // zoom tools stay put even when the settings move to the overflow.
+        line->setContentsMargins(10,4,10,4);
+        setStyleSheet(R"(
+            QPushButton, QComboBox#language { padding:2px 4px; min-height:20px; }
+            QPushButton#open { padding:2px 11px; }
+            QPushButton#zoomIn, QPushButton#zoomOut { padding:1px 6px; min-height:22px; }
+            QPushButton#toolbarOverflow { padding:1px 6px; min-width:20px; font-size:17px; }
+            QPushButton#toolbarOverflow::menu-indicator { image:none; width:0px; }
+        )");
+#else
         line->setContentsMargins(14,8,14,8);
+#endif
         line->setSpacing(16);
         line->addWidget(commands,1);
         line->addWidget(settings);
     }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
+        if (overflow) {
+            const auto margins=line->contentsMargins();
+            const int available=width()-margins.left()-margins.right()-line->itemAt(0)->minimumSize().width()-line->spacing();
+            const int checks=toggles->minimumSizeHint().width()+toggles->parentWidget()->layout()->spacing();
+            const bool compact=checks+details->minimumSizeHint().width()>available;
+            toggles->setVisible(!compact || checks+overflow->sizeHint().width()<=available);
+            details->setVisible(!compact);
+            overflow->setVisible(compact);
+            return;
+        }
         const auto needed=line->itemAt(0)->minimumSize().width()+line->itemAt(1)->minimumSize().width()+16;
         const bool wrap=needed>contentsRect().width()-line->contentsMargins().left()-line->contentsMargins().right();
         const auto direction=wrap ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
@@ -67,7 +94,10 @@ QWidget *divider() {
 } // namespace
 
 QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
-    auto *bar = new QMenuBar;
+    auto *bar = new QMenuBar(this);
+#ifdef Q_OS_MACOS
+    if (QGuiApplication::platformName()=="cocoa") bar->setNativeMenuBar(true);
+#endif
     setMenuBar(bar);
     auto *file = bar->addMenu(ui("文件","File"));
     auto *open = file->addAction(ui("打开照片或工程","Open photo or project"),QKeySequence::Open,this,[this]{ choose(); });
@@ -94,8 +124,24 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
     edit->addSeparator();
     auto *compute=edit->addAction(ui("计算设置","Compute settings"),this,[this]{ showComputeSettings(this); });
     auto *locale = new LanguageMenu(language);
-    connect(locale,&QComboBox::activated,this,[this,locale](int){switchLanguage(locale->currentData().toString());});
+    connect(locale,&QComboBox::activated,this,[this,locale](int index){switchLanguage(locale->itemData(index).toString());});
     auto *switchLanguageAction=edit->addAction(locale->accessibleName(),QKeySequence("Ctrl+Shift+L"),locale,[locale]{
+#ifdef Q_OS_MACOS
+        // A hidden combo cannot position or open its popup on Cocoa.
+        if (!locale->isVisible()) {
+            auto *window=locale->window();
+            QMenu menu(window);
+            for (int i=0;i<locale->count();++i) {
+                auto *item=menu.addAction(locale->itemText(i));
+                item->setCheckable(true);
+                item->setChecked(i==locale->currentIndex());
+                item->setData(i);
+            }
+            if (auto *choice=menu.exec(window->mapToGlobal(QPoint(window->width()-menu.sizeHint().width()-10,0))))
+                locale->activated(choice->data().toInt());
+            return;
+        }
+#endif
         locale->setFocus(Qt::ShortcutFocusReason);
         locale->showPopup();
     });
@@ -182,7 +228,45 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
     settings->setObjectName("settingsToolbar");
     auto *toggles=row({showLabels,showMask});
     toggles->layout()->setSpacing(16);
+#ifdef Q_OS_MACOS
+    auto *more=new QPushButton(QStringLiteral("»"));
+    more->setObjectName("toolbarOverflow");
+    more->setAccessibleName(ui("更多操作","More actions"));
+    more->setToolTip(more->accessibleName());
+    more->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    auto *popup=new QMenu(more);
+    more->setMenu(popup);
+    more->hide();
+    view->addSeparator();
+    for (auto *toggle:{showLabels,showMask}) {
+        auto *action=view->addAction(toggle->text());
+        action->setObjectName(toggle->objectName()+"Action");
+        action->setCheckable(true);
+        action->setChecked(toggle->isChecked());
+        connect(action,&QAction::toggled,toggle,&QCheckBox::setChecked);
+        connect(toggle,&QCheckBox::toggled,action,&QAction::setChecked);
+        popup->addAction(action);
+    }
+    popup->addSeparator();
+    popup->addActions({demo,compute,switchLanguageAction,guide,credits});
+    auto *details=group({divider(),settings},7);
+    settingsTools=row({toggles,details,more});
+    auto *tools=new EditorToolbar(commands,settingsTools,toggles,details,more);
+    view->addSeparator();
+    auto *visible=view->addAction(ui("显示工具栏","Show toolbar"));
+    visible->setObjectName("showToolbar");
+    visible->setShortcut(QKeySequence("Ctrl+Alt+T"));
+    visible->setCheckable(true);
+    visible->setChecked(QSettings().value("showToolbar",true).toBool());
+    if (!visible->isChecked()) tools->hide();
+    connect(visible,&QAction::toggled,tools,[tools](bool checked){
+        tools->setVisible(checked);
+        QSettings().setValue("showToolbar",checked);
+    });
+    return tools;
+#else
     settingsTools=group({toggles,nullptr,divider(),settings},7);
     return new EditorToolbar(commands,settingsTools);
+#endif
 }
 } // namespace moon

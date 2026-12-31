@@ -296,6 +296,9 @@ QString shortcuts() {
     + command(key("Ctrl+-"),ui("缩小","Zoom out"))
     + command(key("Ctrl+0"),ui("适合窗口","Fit to window"))
     + command(key("Ctrl+1"),ui("原始大小","Actual size"))
+#ifdef Q_OS_MACOS
+    + command(key("Ctrl+Alt+T"),ui("显示或隐藏工具栏。窄窗口可点 » 打开更多操作。","Show or hide the toolbar. Use » for more actions in narrow windows."))
+#endif
     + command(key("Ctrl+Z"),ui("撤销","Undo"))
     + command(redo.join(" / "),ui("重做","Redo"))
     + command(key("Ctrl+Shift+L"),ui("选择界面语言","Choose interface language"))
