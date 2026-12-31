@@ -18,7 +18,8 @@ MoonLabeler 作者 / Author：**Fluorine Zhu**。代码采用 [GPL-3.0-or-later]
 | **Zelda Dungeon** | [旷野之息交互地图](https://www.zeldadungeon.net/breath-of-the-wild-interactive-map/)提供主题审美参考；本项目等高线由 LOLA DEM 生成。Map-style reference. |
 | **chase-kusterer、wdoppenberg、Christian / Derksen / Watkins、cosinekitty** | 月缘、坑群和星历方法参考：[lunar_stack](https://github.com/chase-kusterer/lunar_stack)、[crater-detection](https://github.com/wdoppenberg/crater-detection)、[Astronomy Engine](https://github.com/cosinekitty/astronomy)。Method references. |
 | **Matt Pocock 与 skills 贡献者** | [开发与调试工作流](https://github.com/mattpocock/skills)。Development workflows. |
-| **Python、Qt / PySide6、NumPy、Pillow、imagecodecs、OpenCV、Skyfield、PyShp、Astropy、wgpu-py / wgpu-native、Apple MLX / Metal 贡献者** | 界面、数值计算、图像处理和可选 GPU 后端。Runtime foundations; individual licences are listed in the third-party notices. |
+| **Qt、OpenCV、CSPICE、ERFA、CFITSIO、libtiff、libjpeg-turbo、libarchive、OpenCC、Noto 贡献者** | 原生桌面版的界面、识别、星历、图像读写与标注。Native desktop libraries, scientific computation, dictionaries and fonts. |
+| **Python、PySide6、NumPy、Pillow、imagecodecs、Skyfield、PyShp、Astropy、wgpu-py / wgpu-native、Apple MLX / Metal 贡献者** | 早期版本的界面、影像处理和计算后端。Foundations of the original Python application. |
 
 感谢提供实拍测试照片的月面摄影者。私人照片与派生导出不包含在公开仓库中。
 Thanks to the lunar photographers who supplied local test images; their private photographs and exports are excluded from this repository.

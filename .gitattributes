@@ -1,0 +1,17 @@
+* text=auto eol=lf
+*.fits binary
+*.tif binary
+*.tiff binary
+*.jpg binary
+*.png binary
+*.icns binary
+*.ico binary
+*.ttf binary
+
+# Keep upstream notices, headers and NAIF kernels byte-for-byte as distributed.
+desktop/fonts/*-OFL.txt -text -whitespace
+swift/Licenses/** -text -whitespace
+swift/Native/vendor/** -text -whitespace
+*.tf -text -whitespace
+*.tls -text -whitespace
+*.tpc -text -whitespace

@@ -39,6 +39,13 @@ dist/
 /TSUKIKAGE_RESEARCH.md
 /UI_HANDOFF.txt
 /docs/ui/
+/docs/user-manual*/
+/docs/offline-data-guide/
+/moon_outlines*.geojson
+/moon_outlines*.json
+/11-IAU*.md
+/platform-layout.json
+/vcpkg_installed/
 /docs/releases/
 /docs/security-audit-*.md
 

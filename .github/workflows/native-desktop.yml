@@ -1,0 +1,80 @@
+name: Native desktop
+
+on:
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - vcpkg.json
+      - build-macos.command
+      - build-windows.ps1
+      - start-mac.command
+      - start-windows.ps1
+      - LICENSE
+      - ACKNOWLEDGEMENTS.md
+      - desktop/**
+      - swift/Licenses/**
+      - swift/DATA_SOURCES.md
+      - native/minimal.cmake
+      - swift/Native/**
+      - swift/Sources/MoonCore/Resources/**
+      - swift/Tests/MoonCoreTests/Fixtures/**
+      - .github/workflows/native-desktop.yml
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 210
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      VCPKG_MAX_CONCURRENCY: "4"
+      MOON_PLATFORM_REPORT: ${{ github.workspace }}/platform-layout.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, test and package on Windows x64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./build-windows.ps1 -VcpkgRoot $env:VCPKG_INSTALLATION_ROOT
+      - name: Build, test and package on Apple Silicon
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install ninja qtbase qtimageformats
+          export MOON_QT_IMAGE_PLUGINS="$(brew --prefix qtimageformats)/share/qt/plugins"
+          ./build-macos.command -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: platform-layout-${{ runner.os }}
+          path: platform-layout.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: MoonLabeler-Native-${{ runner.os }}
+          path: dist/MoonLabeler-Native-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  compare:
+    needs: desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: platform-layout-*
+      - name: Compare independently computed registration and label placement
+        run: |
+          diff -u platform-layout-macOS/platform-layout.json platform-layout-Windows/platform-layout.json

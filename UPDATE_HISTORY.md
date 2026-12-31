@@ -2,13 +2,17 @@
 
 [项目主页](README.md) · [中文指南](README.zh-CN.md)
 
+## C++ 桌面版 / Native desktop
+
+- Windows x64 和 Apple Silicon Mac 改用 C++17 与 Qt 6，共用识别、排版和导出代码。Python 0.12.10 已保存在 [archive/python](https://github.com/Fluorine7/MoonLabeler/tree/archive/python)。
+- 恢复工具栏缩放、使用说明、版权和致谢。切换界面语言时保留蒙版显示状态。点击原始大小后，窗口缩放不再改变 100% 的比例。
+- Windows and macOS now share a native desktop application, including registration, typography and export. Both packaging scripts stage clean installations before replacing previous builds.
+
 ## 0.12.10
 
 2026-12-26
 
 - 修复部分近满月局部照片自动配准失败的问题。首次纹理匹配失败时，程序可在 3° 范围内微调观测方向，用未参与拟合的区域检查误差，再用原图重新匹配并验证明暗和细节。拍摄时间保持不变。 / Fixed automatic registration failures in some close-ups taken near full Moon. If the initial texture match fails, MoonLabeler can adjust the viewing direction by up to 3°, check the fit on held-out regions, then rematch the original photo and verify brightness and detail. The capture time stays unchanged.
-
-本次提供 macOS 14.4 及以上版本（Apple Silicon）与 Windows x64 安装包。从 0.12.5 升级还可获得离线地形介绍、更平滑的触控板缩放和地图刷新优化。 / The macOS 14.4+ (Apple Silicon) and Windows x64 builds also bring offline feature details, smoother trackpad zoom and faster map updates to users upgrading from 0.12.5.
 
 ## 0.12.9
 
@@ -246,7 +250,7 @@ python -m pip uninstall -y opencv-python opencv-contrib-python opencv-python-hea
 python -m pip install --upgrade ".[fits]"
 ```
 
-[macOS 打包 / macOS build guide](docs/macos-app.md)
+[macOS 打包 / macOS build guide](https://github.com/Fluorine7/MoonLabeler/blob/archive/python/docs/macos-app.md)
 
 ## 0.7.12
 

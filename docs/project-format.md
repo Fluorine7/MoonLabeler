@@ -90,7 +90,7 @@ terrain 的贴图应由读取者提供同一坐标系的 DEM 高度；不提供�
 
 ## 最小读取示例
 
-下面仅依赖 Python 标准库。`moon_to_photo` 可直接用于地图逐像素反查原照片；`photo_to_sphere` 用于估计照片位置和范围，明确以参考球面求交。示例不导入 MoonLabeler，也不读取或执行工程中的代码。
+以下是供外部工具使用的独立 Python 示例。`moon_to_photo` 可直接用于地图逐像素反查原照片；`photo_to_sphere` 用于估计照片位置和范围，明确以参考球面求交。示例不导入 MoonLabeler，也不读取或执行工程中的代码。
 
 ```python
 import json
@@ -216,7 +216,7 @@ def photo_to_sphere(data, x, y):
 - 天空和背面透明，夜面不因 `sun` 或艺术图层的受光阈值而被当作“没有配准数据”。
 - 读取旧工程时接受缺失的新字段；原照片找不到时由用户定位，不猜测别的文件。
 
-实现依据：[MoonLabeler 几何](../moonlabeler/geometry.py)、[工程读写](../moonlabeler/project.py)、[畸变模型](../moonlabeler/eyepiece.py)；对接参考：[Tsukikage 地图服务](https://github.com/10deg/tsukikage/blob/ac788c5df047977e1c4262599e6625e2ab996bf4/web/map_server.py)、[ME 坐标](https://github.com/10deg/tsukikage/blob/ac788c5df047977e1c4262599e6625e2ab996bf4/src/moonlib/frames.py)。
+实现依据：[月面几何](../swift/Native/MoonNative.cpp)、[工程读写](../desktop/src/Project.cpp)、[畸变模型](../swift/Native/EyepieceModel.hpp)；对接参考：[Tsukikage 地图服务](https://github.com/10deg/tsukikage/blob/ac788c5df047977e1c4262599e6625e2ab996bf4/web/map_server.py)、[ME 坐标](https://github.com/10deg/tsukikage/blob/ac788c5df047977e1c4262599e6625e2ab996bf4/src/moonlib/frames.py)。
 
 照片地图联动建议来自樊仕达（10deg）。
 

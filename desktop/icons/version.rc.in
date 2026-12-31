@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+1 VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Fluorine Zhu"
+            VALUE "FileDescription", "MoonLabeler - Lunar photo annotation"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "MoonLabeler"
+            VALUE "LegalCopyright", L"Copyright \x00A9 2026 Fluorine Zhu"
+            VALUE "OriginalFilename", "MoonLabeler.exe"
+            VALUE "ProductName", "MoonLabeler"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
