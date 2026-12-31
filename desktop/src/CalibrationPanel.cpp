@@ -44,7 +44,7 @@ struct NameIndex {
             for (int i=0;i<keys.size();++i) {
                 const auto &f=snapshot.at(i);
                 if (f.chinese.isEmpty() && f.aliases.isEmpty()) continue;
-                keys[i].words+=" "+normalized(traditional(f.chinese+" "+f.aliases));
+                keys[i].words+=" "+normalized(traditionalName(f.chinese+" "+f.aliases));
             }
             indexedTraditional=true;
         }
