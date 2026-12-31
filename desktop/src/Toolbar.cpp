@@ -6,84 +6,45 @@
 
 namespace moon {
 namespace {
-// Keep the language selector recognisable even if the user has just selected
-// a language they cannot read. The popup still lists each language by name.
-class LanguageMenu final : public QComboBox {
-    const QString caption = ui("界面语言 / Language","Language / 中文");
-public:
-    explicit LanguageMenu(const QString &language) {
-        setObjectName("language");
-        setAccessibleName(caption);
-        addItem("简体中文","zh_CN");
-        addItem("繁體中文","zh_TW");
-        addItem("English","en");
-        setCurrentIndex(std::max(0,findData(language)));
-        setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
-    }
-    QSize sizeHint() const override {
-        auto hint=QComboBox::sizeHint();
-        hint.setWidth(std::max(hint.width(),fontMetrics().horizontalAdvance(caption)+36));
-        return hint;
-    }
-    void initStyleOption(QStyleOptionComboBox *option) const override {
-        QComboBox::initStyleOption(option);
-        option->currentText=caption;
-    }
-};
-
-// Wrap only between the canvas commands and the preview/settings group.
-// Measuring both groups keeps all buttons reachable with wider translations.
-class EditorToolbar final : public QWidget {
-    QBoxLayout *line = new QHBoxLayout(this);
-    QWidget *const toggles;
-    QWidget *const details;
-    QWidget *const overflow;
-public:
-    EditorToolbar(QWidget *commands,QWidget *settings,QWidget *toggles=nullptr,QWidget *details=nullptr,QWidget *overflow=nullptr)
-        : toggles(toggles),details(details),overflow(overflow) {
-        setObjectName("topBar");
-        setAttribute(Qt::WA_StyledBackground);
-        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
-#ifdef Q_OS_MACOS
-        // Keep one compact row below the native title bar. The document and
-        // zoom tools stay put even when the settings move to the overflow.
-        line->setContentsMargins(10,4,10,4);
-        setStyleSheet(R"(
-            QPushButton, QComboBox#language { padding:2px 4px; min-height:20px; }
-            QPushButton#open { padding:2px 11px; }
-            QPushButton#zoomIn, QPushButton#zoomOut { padding:1px 6px; min-height:22px; }
-            QPushButton#toolbarOverflow { padding:1px 6px; min-width:20px; font-size:17px; }
-            QPushButton#toolbarOverflow::menu-indicator { image:none; width:0px; }
-        )");
-#else
-        line->setContentsMargins(14,8,14,8);
-#endif
-        line->setSpacing(16);
-        line->addWidget(commands,1);
-        line->addWidget(settings);
-    }
-    void resizeEvent(QResizeEvent *event) override {
-        QWidget::resizeEvent(event);
-        if (overflow) {
-            const auto margins=line->contentsMargins();
-            const int available=width()-margins.left()-margins.right()-line->itemAt(0)->minimumSize().width()-line->spacing();
-            const int checks=toggles->minimumSizeHint().width()+toggles->parentWidget()->layout()->spacing();
-            const bool compact=checks+details->minimumSizeHint().width()>available;
-            toggles->setVisible(!compact || checks+overflow->sizeHint().width()<=available);
-            details->setVisible(!compact);
-            overflow->setVisible(compact);
-            return;
+// Use the same glyphs on both platforms, including systems without an icon theme.
+enum class Glyph { Folder, Save, Export, Fit };
+QIcon toolIcon(Glyph glyph) {
+    QIcon icon;
+    for (int scale : {1,2,3}) {
+        QPixmap pixmap(18*scale,18*scale);
+        pixmap.setDevicePixelRatio(scale);
+        pixmap.fill(Qt::transparent);
+        QPainter pen(&pixmap);
+        pen.setRenderHint(QPainter::Antialiasing);
+        pen.setPen(QPen(QColor("#c4d0df"),1.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        switch (glyph) {
+        case Glyph::Folder:
+            pen.drawPolyline(QPolygonF{{1.5,14.5},{1.5,3.5},{6.5,3.5},{8.5,5.5},{14.5,5.5},{14.5,8}});
+            pen.drawPolygon(QPolygonF{{1.5,14.5},{4,8},{16.5,8},{14,14.5}});
+            break;
+        case Glyph::Save:
+            pen.drawPolygon(QPolygonF{{2.5,2.5},{12,2.5},{15.5,6},{15.5,15.5},{2.5,15.5}});
+            pen.drawPolyline(QPolygonF{{5.5,2.5},{5.5,6},{11.5,6},{11.5,2.5}});
+            pen.drawPolyline(QPolygonF{{5.5,15.5},{5.5,10},{12.5,10},{12.5,15.5}});
+            break;
+        case Glyph::Export:
+            pen.drawLine(QLineF(9,2,9,11));
+            pen.drawPolyline(QPolygonF{{5,7.5},{9,11.5},{13,7.5}});
+            pen.drawPolyline(QPolygonF{{2.5,11.5},{2.5,15},{15.5,15},{15.5,11.5}});
+            break;
+        case Glyph::Fit:
+            pen.translate(9,9);
+            for (int i=0;i<4;++i) {
+                pen.drawPolyline(QPolygonF{{-6.5,-2.5},{-6.5,-6.5},{-2.5,-6.5}});
+                pen.rotate(90);
+            }
+            break;
         }
-        const auto needed=line->itemAt(0)->minimumSize().width()+line->itemAt(1)->minimumSize().width()+16;
-        const bool wrap=needed>contentsRect().width()-line->contentsMargins().left()-line->contentsMargins().right();
-        const auto direction=wrap ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
-        if (line->direction()==direction) return;
-        line->setDirection(direction);
-        line->setSpacing(wrap ? 4 : 16);
-        line->setStretch(0,wrap ? 0 : 1);
-        updateGeometry();
+        pen.end();
+        icon.addPixmap(pixmap);
     }
-};
+    return icon;
+}
 
 QWidget *divider() {
     auto *rule = new QWidget;
@@ -100,10 +61,19 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
 #endif
     setMenuBar(bar);
     auto *file = bar->addMenu(ui("文件","File"));
-    auto *open = file->addAction(ui("打开照片或工程","Open photo or project"),QKeySequence::Open,this,[this]{ choose(); });
-    auto *openProject = file->addAction(ui("打开工程","Open project"),QKeySequence("Ctrl+Shift+O"),this,[this]{ choose(true); });
+    file->setObjectName("fileMenu");
+    auto *open = file->addAction(ui("打开…","Open…"),QKeySequence::Open,this,[this]{ choose(); });
+    open->setObjectName("openFile");
+    open->setToolTip(ui("打开照片或工程","Open a photo or project"));
+    connect(canvas,&Canvas::openRequested,open,&QAction::trigger);
+    // Keep the original projects-only shortcut without duplicating Open in the UI.
+    auto *openProject = new QAction(bar);
     openProject->setObjectName("openProject");
-    auto *demo = file->addAction(ui("打开示例","Open example"),this,[this]{openInteractive(resource("demo.moonlabel"));});
+    openProject->setShortcut(QKeySequence("Ctrl+Shift+O"));
+    connect(openProject,&QAction::triggered,this,[this]{choose(true);});
+    canvas->addAction(openProject);
+    auto *demo=file->addAction(ui("打开示例","Open example"),this,[this]{openInteractive(resource("demo.moonlabel"));});
+    connect(canvas,&Canvas::demoRequested,demo,&QAction::trigger);
     file->addSeparator();
     auto *saveAction = file->addAction(ui("保存工程","Save project"),QKeySequence::Save,this,[this]{save();});
     documentActions << saveAction
@@ -122,31 +92,31 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
     redo->setShortcuts(QKeySequence::Redo);
     redo->setObjectName("redo");
     edit->addSeparator();
-    auto *compute=edit->addAction(ui("计算设置","Compute settings"),this,[this]{ showComputeSettings(this); });
-    auto *locale = new LanguageMenu(language);
-    connect(locale,&QComboBox::activated,this,[this,locale](int index){switchLanguage(locale->itemData(index).toString());});
-    auto *switchLanguageAction=edit->addAction(locale->accessibleName(),QKeySequence("Ctrl+Shift+L"),locale,[locale]{
-#ifdef Q_OS_MACOS
-        // A hidden combo cannot position or open its popup on Cocoa.
-        if (!locale->isVisible()) {
-            auto *window=locale->window();
-            QMenu menu(window);
-            for (int i=0;i<locale->count();++i) {
-                auto *item=menu.addAction(locale->itemText(i));
-                item->setCheckable(true);
-                item->setChecked(i==locale->currentIndex());
-                item->setData(i);
-            }
-            if (auto *choice=menu.exec(window->mapToGlobal(QPoint(window->width()-menu.sizeHint().width()-10,0))))
-                locale->activated(choice->data().toInt());
-            return;
-        }
-#endif
-        locale->setFocus(Qt::ShortcutFocusReason);
-        locale->showPopup();
-    });
+    auto *compute=edit->addAction(ui("计算设置…","Compute settings…"),this,[this]{ showComputeSettings(this); });
+    compute->setObjectName("computeSettings");
+    compute->setToolTip(ui("设置自动识别时生成全月地形图使用的计算设备。区域模拟使用 CPU。",
+                           "Choose a device for full-disk terrain matching. Regional previews use the CPU."));
+    auto *locale=edit->addMenu(ui("界面语言 / Language","Language / 中文"));
+    locale->setObjectName("language");
+    auto *choices=new QActionGroup(locale);
+    auto addLanguage=[this,locale,choices](const QString &name,const QString &code) {
+        auto *item=locale->addAction(name,this,[this,code]{switchLanguage(code);});
+        choices->addAction(item);
+        item->setData(code);
+        item->setCheckable(true);
+        item->setChecked(code==language);
+    };
+    addLanguage("简体中文","zh_CN");
+    addLanguage("繁體中文","zh_TW");
+    addLanguage("English","en");
+    // Native submenu titles do not consistently receive keyboard shortcuts.
+    auto *switchLanguageAction=new QAction(bar);
     switchLanguageAction->setObjectName("switchLanguage");
-    locale->setToolTip(locale->currentText()+"  "+switchLanguageAction->shortcut().toString(QKeySequence::NativeText));
+    switchLanguageAction->setShortcut(QKeySequence("Ctrl+Shift+L"));
+    connect(switchLanguageAction,&QAction::triggered,locale,[this,locale]{
+        if (!task) locale->popup(mapToGlobal(QPoint(12,menuBar()->isNativeMenuBar() ? 0 : menuBar()->height())));
+    });
+    canvas->addAction(switchLanguageAction);
 
     auto *view = bar->addMenu(ui("视图","View"));
     auto *actual=view->addAction(ui("原始大小","Actual size"),QKeySequence("Ctrl+1"),canvas,&Canvas::actualSize);
@@ -157,11 +127,17 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
     larger->setObjectName("zoomInAction");
     auto *smaller=view->addAction(ui("缩小","Zoom out"),QKeySequence("Ctrl+-"),canvas,[this]{canvas->zoomBy(1./1.2);});
     smaller->setObjectName("zoomOutAction");
-    canvas->addActions(view->actions());
+    const auto zoomActions=view->actions();
+    canvas->addActions(zoomActions);
+    onSync([this,zoomActions]{
+        for (auto *action:zoomActions) action->setEnabled(!project.image.isNull());
+    });
 
     auto *help = bar->addMenu(ui("帮助","Help"));
     auto *guide=help->addAction(ui("使用说明","Using MoonLabeler"),QKeySequence("F1"),this,[this]{showEditorHelp(this);});
     auto *credits=help->addAction(ui("关于 MoonLabeler","About MoonLabeler"),this,[this]{showEditorCredits(this);});
+    guide->setObjectName("help");
+    credits->setObjectName("credits");
     credits->setMenuRole(QAction::AboutRole);
     help->addSeparator();
     help->addAction(ui("导入本地 USGS 地名库","Import a USGS catalog"),this,[this]{
@@ -171,8 +147,12 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
     help->addAction(ui("从 USGS 更新地名库","Update catalog from USGS"),this,[this]{updateCatalog();});
 
     // Share the command, shortcuts and enabled state with the corresponding menu.
-    auto tool=[this](QAction *action,const QString &name,const QString &caption=QString{}){
-        auto *b=button(caption.isEmpty() ? action->text() : caption,[action]{action->trigger();},name);
+    auto tool=[this](QAction *action,const QString &name,const QString &caption,std::optional<Glyph> glyph={}){
+        auto *b=button(caption,[action]{action->trigger();},name);
+        if (glyph) {
+            b->setIcon(toolIcon(*glyph));
+            b->setIconSize({18,18});
+        }
         b->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         b->setAccessibleName(action->text());
         auto update=[b,action]{
@@ -185,26 +165,16 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
         update();
         return b;
     };
-    // Give up extra padding between commands before wrapping the toolbar.
-    auto group=[](std::initializer_list<QWidget *> items,int gap=0) {
-        auto *w=new QWidget;
-        auto *line=new QHBoxLayout(w);
-        line->setContentsMargins(0,0,0,0);
-        line->setSpacing(gap);
-        for (auto *item : items) {
-            if (!item) { line->addStretch(); continue; }
-            if (line->count()) line->addSpacerItem(new QSpacerItem(8,0,QSizePolicy::Preferred,QSizePolicy::Minimum));
-            line->addWidget(item);
-        }
-        return w;
+    auto group=[](std::initializer_list<QWidget *> items) {
+        auto *tools=row(items);
+        tools->layout()->setSpacing(4);
+        return tools;
     };
-    auto *documents=group({tool(open,"open",ui("打开照片","Open photo")),
-                           tool(openProject,"openProjectButton"),tool(saveAction,"save")});
-    auto *outputs=group({tool(exportPngAction,"export"),tool(exportSvgAction,"exportSvgButton")});
-    fileTools=group({documents,divider(),outputs},4);
-    viewTools=group({tool(actual,"actualSize"),tool(fit,"fitWindow"),tool(larger,"zoomIn","+"),tool(smaller,"zoomOut","−")});
-    auto *commands=group({fileTools,divider(),viewTools,nullptr},4);
-    commands->setObjectName("mainToolbar");
+    fileTools=group({tool(open,"open",{},Glyph::Folder),tool(saveAction,"save",{},Glyph::Save),
+                     divider(),tool(exportPngAction,"export","PNG",Glyph::Export),
+                     tool(exportSvgAction,"exportSvgButton","SVG",Glyph::Export)});
+    viewTools=group({tool(actual,"actualSize","1:1"),tool(fit,"fitWindow",{},Glyph::Fit),
+                     tool(larger,"zoomIn","+"),tool(smaller,"zoomOut","−")});
 
     auto *showLabels=panelCheckBox(ui("显示标注","Show labels"));
     auto *showMask=panelCheckBox(ui("显示蒙版","Show mask"));
@@ -223,20 +193,8 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
     connect(tabs,&QTabWidget::currentChanged,showMask,[showMask](int index){
         if (index!=0) showMask->setChecked(false);
     });
-    auto *settings=group({tool(demo,"openExample"),tool(compute,"computeSettings"),locale,
-                          tool(guide,"help",ui("帮助","Help")),tool(credits,"credits",ui("致谢","Credits"))});
-    settings->setObjectName("settingsToolbar");
-    auto *toggles=row({showLabels,showMask});
-    toggles->layout()->setSpacing(16);
-#ifdef Q_OS_MACOS
-    auto *more=new QPushButton(QStringLiteral("»"));
-    more->setObjectName("toolbarOverflow");
-    more->setAccessibleName(ui("更多操作","More actions"));
-    more->setToolTip(more->accessibleName());
-    more->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-    auto *popup=new QMenu(more);
-    more->setMenu(popup);
-    more->hide();
+    settingsTools=row({showLabels,showMask});
+    settingsTools->layout()->setSpacing(16);
     view->addSeparator();
     for (auto *toggle:{showLabels,showMask}) {
         auto *action=view->addAction(toggle->text());
@@ -245,28 +203,23 @@ QWidget *Window::toolbar(bool labelsVisible,bool maskVisible) {
         action->setChecked(toggle->isChecked());
         connect(action,&QAction::toggled,toggle,&QCheckBox::setChecked);
         connect(toggle,&QCheckBox::toggled,action,&QAction::setChecked);
-        popup->addAction(action);
+        documentActions << action;
     }
-    popup->addSeparator();
-    popup->addActions({demo,compute,switchLanguageAction,guide,credits});
-    auto *details=group({divider(),settings},7);
-    settingsTools=row({toggles,details,more});
-    auto *tools=new EditorToolbar(commands,settingsTools,toggles,details,more);
+    auto *tools=row({fileTools,divider(),viewTools,nullptr,settingsTools});
+    tools->setObjectName("topBar");
+    tools->setAttribute(Qt::WA_StyledBackground);
+    tools->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    tools->layout()->setContentsMargins(10,4,14,4);
     view->addSeparator();
-    auto *visible=view->addAction(ui("显示工具栏","Show toolbar"));
-    visible->setObjectName("showToolbar");
-    visible->setShortcut(QKeySequence("Ctrl+Alt+T"));
-    visible->setCheckable(true);
-    visible->setChecked(QSettings().value("showToolbar",true).toBool());
-    if (!visible->isChecked()) tools->hide();
-    connect(visible,&QAction::toggled,tools,[tools](bool checked){
-        tools->setVisible(checked);
+    showToolbar=view->addAction(ui("显示工具栏","Show toolbar"));
+    showToolbar->setObjectName("showToolbar");
+    showToolbar->setShortcut(QKeySequence("Ctrl+Alt+T"));
+    showToolbar->setCheckable(true);
+    showToolbar->setChecked(QSettings().value("showToolbar",true).toBool());
+    connect(showToolbar,&QAction::toggled,tools,[this,tools](bool checked){
+        tools->setVisible(checked && !project.image.isNull());
         QSettings().setValue("showToolbar",checked);
     });
     return tools;
-#else
-    settingsTools=group({toggles,nullptr,divider(),settings},7);
-    return new EditorToolbar(commands,settingsTools);
-#endif
 }
 } // namespace moon

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "LanguageActions.h"
 #include "Window.h"
 #include "CanvasTests.h"
 #include <QJsonDocument>
@@ -317,12 +318,7 @@ inline void testFeatureDetails(const moon::Catalog &catalog) {
         for (const auto *label : dialog->findChildren<QLabel *>()) values << label->text();
         return values;
     };
-    auto language = [&](const QString &code) {
-        auto *box = window.centralWidget()->findChild<QComboBox *>("language");
-        box->setCurrentIndex(box->findData(code));
-        box->activated(box->currentIndex());
-        QApplication::processEvents();
-    };
+    QCOMPARE(language_actions::checked(window),QString("zh_CN"));
     QVERIFY(canvas());
     canvas()->setTool(Canvas::Tool::Info);
     QCOMPARE(canvas()->tool(),Canvas::Tool::Info);
@@ -345,12 +341,14 @@ inline void testFeatureDetails(const moon::Catalog &catalog) {
     QVERIFY(second && second != first && (!first || !first->isVisible()));
     QVERIFY(fields(second).contains("哥白尼"));
 
-    language("zh_TW");
+    QVERIFY(language_actions::select(window,"zh_TW"));
+    QApplication::processEvents();
     QVERIFY(!second || !second->isVisible());
     auto *traditionalView = open("10033");
     QVERIFY(traditionalView);
     QVERIFY(fields(traditionalView).contains(traditional("霍梅尔 C")));
-    language("en");
+    QVERIFY(language_actions::select(window,"en"));
+    QApplication::processEvents();
     auto *satellite = open("10033");
     QVERIFY(satellite);
     values = fields(satellite);

@@ -14,7 +14,7 @@ MoonLabeler 可以识别整月和局部月面照片，标注环形山、月海�
 
 ### 快速开始
 
-1. 打开内置示例体验编辑，或打开实拍照片，核对拍摄时间（UTC）。可以直接粘贴日期和时间。
+1. 在欢迎页点 **打开…**（Ctrl+O 或 ⌘O）选择照片或 `.moonlabel` 工程，也可以点 **打开示例** 体验编辑。核对拍摄时间（UTC）时可以直接粘贴日期和时间。
 2. 用蒙版排除水印、文字等干扰，点击 **自动识别并标注**。结果不准时，按 Ctrl+F 或 ⌘F 搜索地名并在照片上添加参考点。
 3. 调整地名、艺术样式和地图图层，按住 Ctrl 或 ⌘ 拖动标签。保存 `.moonlabel` 工程时请一并保留照片和自选高程数据。
 
@@ -27,7 +27,7 @@ MoonLabeler 可以识别整月和局部月面照片，标注环形山、月海�
 
 ## English
 
-MoonLabeler registers a full lunar disk or a close-up and labels surface features and landing sites. Open the bundled synthetic example to try editing. For your own photo, check the UTC capture time, mask any overlays and choose **Recognize and annotate**. Use Ctrl+F or ⌘F to add control points. Export a full-size PNG or an SVG with editable text and lines.
+MoonLabeler registers a full lunar disk or a close-up and labels surface features and landing sites. On the welcome screen, choose **Open…** (Ctrl+O or ⌘O) to select a photo or `.moonlabel` project, or try **Open example**. For your own photo, check the UTC capture time, mask any overlays and choose **Recognize and annotate**. Use Ctrl+F or ⌘F to add control points. Export a full-size PNG or an SVG with editable text and lines.
 
 ### Source installation
 

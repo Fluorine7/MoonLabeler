@@ -109,7 +109,7 @@ public:
         layout->addWidget(tabs,1);
         auto *footer = new QHBoxLayout;
         footer->setContentsMargins(20,10,16,10);
-        auto *version = new QLabel("MoonLabeler " + QCoreApplication::applicationVersion() +
+        auto *version = new QLabel(ui("版本 ","Version ") + QCoreApplication::applicationVersion() +
                                    "    ·    Qt " + QString::fromLatin1(qVersion()));
         version->setObjectName(name + "Version");
         version->setTextFormat(Qt::PlainText);
@@ -200,9 +200,9 @@ bool showExisting(QWidget *parent, const QString &name) {
 }
 
 QString start() {
-    return section(ui("打开照片","Open a photo"),ui(
-        "打开月面照片或 .moonlabel 工程。第一次使用可点击工具栏的“打开示例”，试试缩放、拖动和编辑标签。点击“适合窗口”可重新查看全图。",
-        "Open a lunar photo or a .moonlabel project. Choose Open example on the toolbar to try zooming, panning and editing labels. Click Fit to window to see the whole photo again."))
+    return section(ui("打开照片或工程","Open a photo or project"),ui(
+        "在欢迎页点击“打开…”或按 %1 选择月面照片或 .moonlabel 工程。点击“打开示例”可试用缩放、拖动和编辑标签。点击“适合窗口”可重新查看全图。",
+        "Choose Open… on the welcome screen or press %1 to select a lunar photo or a .moonlabel project. Choose Open example to try zooming, panning and editing labels. Click Fit to window to see the whole photo again.").arg(key("Ctrl+O")))
     + section(ui("核对拍摄时间","Check the capture time"),ui(
         "在“校准”页填写日期，展开“具体时间”可改时、分、秒。初始时间为 15:00 UTC。普通新照片沿用上次的时间，工程和带 WinJUPOS 时间的文件名会提供自己的时间。",
         "On Calibrate, enter the date and expand Time to change hours, minutes and seconds. The initial time is 15:00 UTC. New photos reuse the last time unless a project or WinJUPOS filename supplies one."))
@@ -287,7 +287,7 @@ QString shortcuts() {
         "滚轮或触控板缩放画布，拖动平移。取点或绘制蒙版时，可按住空格拖动。滚动列表或参数面板不会改值。用键盘、加减按钮、滑块或下拉菜单修改参数。",
         "Zoom with the wheel or trackpad and drag to pan. Hold Space and drag while picking points or editing a mask. Scrolling lists and settings leaves parameters unchanged. Use the keyboard, step buttons, sliders or drop-down menus to edit values."))
     + command(key("Ctrl+O"),ui("打开照片或工程","Open photo or project"))
-    + command(key("Ctrl+Shift+O"),ui("打开工程","Open project"))
+    + command(key("Ctrl+Shift+O"),ui("打开时只列出工程文件","Show only project files in the Open dialog"))
     + command(key("Ctrl+S"),ui("保存工程","Save project"))
     + command(key("Ctrl+E"),ui("导出 PNG","Export PNG"))
     + command(key("Ctrl+Shift+E"),ui("导出 SVG","Export SVG"))
@@ -296,9 +296,7 @@ QString shortcuts() {
     + command(key("Ctrl+-"),ui("缩小","Zoom out"))
     + command(key("Ctrl+0"),ui("适合窗口","Fit to window"))
     + command(key("Ctrl+1"),ui("原始大小","Actual size"))
-#ifdef Q_OS_MACOS
-    + command(key("Ctrl+Alt+T"),ui("显示或隐藏工具栏。窄窗口可点 » 打开更多操作。","Show or hide the toolbar. Use » for more actions in narrow windows."))
-#endif
+    + command(key("Ctrl+Alt+T"),ui("载入照片后显示或隐藏工具栏","Show or hide the toolbar with a photo open"))
     + command(key("Ctrl+Z"),ui("撤销","Undo"))
     + command(redo.join(" / "),ui("重做","Redo"))
     + command(key("Ctrl+Shift+L"),ui("选择界面语言","Choose interface language"))
@@ -308,7 +306,7 @@ QString shortcuts() {
 
 QString credits() {
     // The author's pen name is a proper name. Do not convert its characters.
-    return section(("MoonLabeler " + QCoreApplication::applicationVersion()).trimmed(),ui(
+    return section(ui("版权与许可","Copyright and license"),ui(
         "© 2026 [Fluorine Zhu](https://github.com/Fluorine7)（%1）。[项目源码](https://github.com/Fluorine7/MoonLabeler)采用 [GNU GPL v3.0 或更新版本](LICENSE)许可。Windows 和 macOS 桌面版使用 C++ 与 Qt 6。",
         "© 2026 [Fluorine Zhu](https://github.com/Fluorine7) (%1). The [source code](https://github.com/Fluorine7/MoonLabeler) is licensed under [GNU GPL v3.0 or later](LICENSE). The Windows and macOS desktop app uses C++ and Qt 6.").arg("正七价的氟离子"))
     + section(ui("方法与贡献","Methods and contributors"),ui(

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Window.h"
 #include "CaptureTime.h"
-#include "TerrainCompute.h"
 #include <QtWidgets>
 
 namespace moon {
@@ -347,12 +346,6 @@ QWidget *Window::referencePanel() {
     box->addWidget(referenceStatus);
     box->addWidget(enlarge);
     box->addWidget(row({match, save}));
-    auto *compute = button(ui("识别计算设置","Recognition compute settings"), [this] {
-        showComputeSettings(this);
-    }, "terrainCompute");
-    compute->setToolTip(ui("设置自动识别时生成全月地形图使用的计算设备。区域模拟使用 CPU。",
-                           "Choose a device for full-disk terrain matching. Regional previews use the CPU."));
-    layout->addWidget(compute);
     layout->addWidget(output);
     layout->addStretch();
     return panel;

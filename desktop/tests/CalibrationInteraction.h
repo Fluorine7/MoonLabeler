@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "LanguageActions.h"
 #include "Window.h"
 #include <QtTest/QtTest>
 #include <QtWidgets>
@@ -133,8 +134,7 @@ inline void testCalibrationInteraction(const moon::Project &demo) {
     auto *names=page->findChild<QComboBox *>("candidateSearch");
     auto *confirm=page->findChild<QPushButton *>("confirmCandidate");
     auto *list=page->findChild<QListWidget *>("candidates");
-    auto *language=page->findChild<QComboBox *>("language");
-    QVERIFY(reviewTabs && toggle && detect && names && confirm && list && language);
+    QVERIFY(reviewTabs && toggle && detect && names && confirm && list);
     toggle->setChecked(true);
     detect->click();
     QTRY_VERIFY_WITH_TIMEOUT(reviewTabs->isEnabled(),10000);
@@ -160,7 +160,10 @@ inline void testCalibrationInteraction(const moon::Project &demo) {
     // A language switch retains the actual detection parameters, regardless
     // of whether a later edit made the candidates stale.
     const auto previous=QSettings().value("locale");
-    const auto originalLanguage=language->currentData().toString();
+    const auto originalLanguage=language_actions::checked(review);
+    QVERIFY(!originalLanguage.isEmpty());
+    const auto languages=language_actions::codes();
+    auto currentLanguage=languages.indexOf(originalLanguage);
     const auto restore=qScopeGuard([&] {
         if (previous.isValid()) QSettings().setValue("locale",previous);
         else QSettings().remove("locale");
@@ -170,13 +173,12 @@ inline void testCalibrationInteraction(const moon::Project &demo) {
         auto *sensitivity=page->findChild<QSpinBox *>("sensitivity");
         QVERIFY(sensitivity);
         if (stale) sensitivity->setValue(sensitivity->value()+1);
-        language->setCurrentIndex((language->currentIndex()+1)%language->count());
-        emit language->activated(language->currentIndex());
+        currentLanguage=(currentLanguage+1)%languages.size();
+        QVERIFY(language_actions::select(review,languages.at(currentLanguage)));
         page=review.centralWidget();
-        language=page->findChild<QComboBox *>("language");
         auto *status=page->findChild<QLabel *>("craterStatus");
         auto *kept=page->findChild<QListWidget *>("candidates");
-        QVERIFY(language && status && kept);
+        QVERIFY(status && kept);
         QCOMPARE(kept->count(),2);
         QCOMPARE(kept->currentRow(),1);
         QCOMPARE(status->text()==ui("设置或蒙版已修改，请重新检测。","Settings or mask changed. Run detection again."),stale);

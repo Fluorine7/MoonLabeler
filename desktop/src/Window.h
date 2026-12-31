@@ -96,11 +96,11 @@ private:
     Canvas *canvas = nullptr;
     QTabWidget *tabs = nullptr;
     CaptureTime *photoTime = nullptr, *simulationTime = nullptr;
-    QLabel *fileName = nullptr, *dimensions = nullptr, *zoom = nullptr, *summary = nullptr, *feedback = nullptr;
+    QLabel *zoom = nullptr, *summary = nullptr, *feedback = nullptr;
     QProgressBar *activity = nullptr;
     QPushButton *stop = nullptr;
-    QWidget *fileTools = nullptr, *viewTools = nullptr, *settingsTools = nullptr;
-    QAction *undo = nullptr, *redo = nullptr;
+    QWidget *topBar = nullptr, *fileTools = nullptr, *viewTools = nullptr, *settingsTools = nullptr;
+    QAction *showToolbar = nullptr, *undo = nullptr, *redo = nullptr;
     QAction *exportPngAction = nullptr, *exportSvgAction = nullptr;
     QList<QAction *> documentActions;
     QList<std::function<void()>> readers;
@@ -123,7 +123,7 @@ private:
     bool commitCaptureTime();
     void sync(bool labelsChanged = true);
     void actions();
-    void updatePhotoHeader();
+    void updateDocumentUi();
     void inform(const QString &text);
     void showError(const QString &text);
     void guard(std::function<void()> action);

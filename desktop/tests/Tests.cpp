@@ -45,9 +45,7 @@ private slots:
         QCoreApplication::setApplicationName("DesktopTests");
         QCoreApplication::setApplicationVersion(moon::desktopVersion);
         QSettings().setValue("locale","zh_CN");
-#ifdef Q_OS_MACOS
         QSettings().remove("showToolbar");
-#endif
         moon::registerLabelFonts();
         moon::protectSettingsFromWheel();
         demo=moon::Project::load(moon::resource("demo.moonlabel"));
@@ -128,6 +126,54 @@ private slots:
     void update() { testCatalogUpdate(catalog); }
     void reference() { testReference(demo,catalog); }
     void referencePanel() { testReferencePanel(); }
+    void openDialog() {
+        // Exercise the same Qt picker on both platforms without driving a system sheet.
+        const auto nativeDisabled=QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore=qScopeGuard([=]{
+            QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs,nativeDisabled);
+        });
+        moon::Window w;
+        w.show();
+        QApplication::processEvents();
+        QStringList filters;
+        QString selected;
+        QTimer inspect;
+        inspect.setSingleShot(true);
+        connect(&inspect,&QTimer::timeout,&w,[&]{
+            if (auto *dialog=w.findChild<QFileDialog *>()) {
+                filters=dialog->nameFilters();
+                selected=dialog->selectedNameFilter();
+                dialog->reject();
+            }
+        });
+        auto *welcome=w.findChild<QPushButton *>("welcomeOpen");
+        auto *files=w.menuBar()->findChild<QAction *>("openFile");
+        auto *projects=w.menuBar()->findChild<QAction *>("openProject");
+        QVERIFY(welcome && files && projects);
+        inspect.start(0);
+        welcome->click();
+        QVERIFY(w.document().image.isNull());
+        QVERIFY(selected.contains("*.moonlabel") && selected.contains("*.png") && selected.contains("*.fits"));
+        const auto originalFilters=filters;
+        const auto originalSelection=selected;
+        selected.clear();
+        inspect.start(0);
+        projects->trigger();
+        QCOMPARE(filters,originalFilters);
+        QVERIFY(selected.contains("*.moonlabel") && !selected.contains("*.png"));
+        QVERIFY(w.open(demo.filePath));
+        const auto before=w.document().json;
+        auto *button=w.findChild<QPushButton *>("open");
+        QVERIFY(button && button->isVisible());
+        QSignalSpy trigger(files,&QAction::triggered);
+        inspect.start(0);
+        button->click();
+        QCOMPARE(trigger.count(),1);
+        QCOMPARE(filters,originalFilters);
+        QCOMPARE(selected,originalSelection);
+        QCOMPARE(w.document().json,before);
+    }
     void toolbar() {
         moon::Window w;
         // A hidden Cocoa window has a synthetic frame and cannot host the
@@ -135,17 +181,35 @@ private slots:
         if (QGuiApplication::platformName()!="cocoa") w.setAttribute(Qt::WA_DontShowOnScreen);
         w.show();
         QApplication::processEvents();
-        auto *example=w.centralWidget()->findChild<QPushButton *>("openExample");
-        auto *actual=w.centralWidget()->findChild<QPushButton *>("actualSize");
-        QVERIFY(example && actual && !actual->isEnabled());
+        auto *start=w.centralWidget();
+        auto *example=start->findChild<QPushButton *>("welcomeDemo");
+        auto *open=start->findChild<QPushButton *>("welcomeOpen");
+        auto *tools=start->findChild<QWidget *>("topBar");
+        auto *toggle=w.menuBar()->findChild<QAction *>("showToolbar");
+        auto *action=w.menuBar()->findChild<QAction *>("openFile");
+        QVERIFY(example && open && tools && toggle && action);
+        QVERIFY(example->isVisible() && open->isVisible());
+        QCOMPARE(open->text(),action->text());
+        QCOMPARE(open->accessibleName(),action->toolTip());
+        QVERIFY(!tools->isVisible() && !toggle->isEnabled());
+        QVERIFY(!w.windowTitle().contains("©"));
+#ifdef Q_OS_MACOS
+        QVERIFY(!w.windowTitle().contains("MoonLabeler"));
+#else
+        QCOMPARE(w.windowTitle(),QString("MoonLabeler"));
+#endif
+        QVERIFY(!start->findChild<QWidget *>("canvasHeader"));
+        QVERIFY(!start->findChild<QWidget *>("openProjectButton"));
+        QVERIFY(!start->findChild<QWidget *>("terrainCompute"));
+        QVERIFY(w.menuBar()->findChild<QAction *>("computeSettings"));
+        QVERIFY(!w.menuBar()->findChild<QAction *>("zoomInAction")->isEnabled());
         example->click();
         QTRY_VERIFY_WITH_TIMEOUT(w.document().camera.has_value(),10000);
         const auto original=w.document().json;
-        const QString longName = QString("2026-12-22_Lunar_mosaic_").repeated(4)+"final.tif";
+        QVERIFY(!example->isVisible() && !open->isVisible());
+        QVERIFY(tools->isVisible() && toggle->isEnabled());
         for (const QString code : {"zh_CN","zh_TW","en","zh_CN"}) {
-            auto *language=w.centralWidget()->findChild<QComboBox *>("language");
-            QVERIFY(language);
-            const bool switching=language->currentData()!=code;
+            const bool switching=language_actions::checked(w)!=code;
             const int page=code=="en" ? 2 : 1;
             if (switching) {
                 auto *tabs=w.centralWidget()->findChild<QTabWidget *>("panels");
@@ -156,19 +220,19 @@ private slots:
                 tabs->setCurrentIndex(page);
                 QVERIFY(!overlay->isChecked());
                 overlay->setChecked(true);
-                language->setCurrentIndex(language->findData(code));
-                language->activated(language->currentIndex());
+                QVERIFY(language_actions::select(w,code));
                 QApplication::processEvents();
             }
             auto *top=w.centralWidget()->findChild<QWidget *>("topBar");
             QVERIFY(top);
-            language=top->findChild<QComboBox *>("language");
+            QCOMPARE(language_actions::checked(w),code);
+            for (const auto *name : {"openExample","computeSettings","language","help","credits","toolbarOverflow"})
+                QVERIFY2(!top->findChild<QWidget *>(name),name);
             auto *labels=top->findChild<QCheckBox *>("showLabels");
             auto *mask=top->findChild<QCheckBox *>("showMask");
-            auto *header=w.centralWidget()->findChild<QWidget *>("canvasHeader");
             auto *bottom=w.centralWidget()->findChild<QWidget *>("bottomBar");
             auto *canvas=w.centralWidget()->findChild<moon::Canvas *>("canvas");
-            QVERIFY(language && labels && mask && header && bottom && canvas);
+            QVERIFY(labels && mask && bottom && canvas);
             if (switching) {
                 auto *tabs=w.centralWidget()->findChild<QTabWidget *>("panels");
                 QVERIFY(tabs);
@@ -177,57 +241,35 @@ private slots:
                 mask->setChecked(false);
                 tabs->setCurrentIndex(0);
             }
-            auto *title=header->findChild<QLabel *>("fileName");
-            auto *size=header->findChild<QLabel *>("photoSize");
-            auto *details=header->findChild<QLabel *>("canvasDetails");
             auto *scale=bottom->findChild<QLabel *>("zoom");
-            QVERIFY(title && size && details && scale);
-            QCOMPARE(title->text(),QFileInfo(w.document().imagePath).fileName());
-            QVERIFY(size->text().contains("px") && details->text().contains(moon::ui("滚轮缩放","Scroll to zoom")));
-            QVERIFY(w.windowTitle().startsWith("MoonLabeler "+qApp->applicationVersion()+" · "));
-            QVERIFY(w.windowTitle().contains("© Fluorine Zhu（正七价的氟离子）"));
+            QVERIFY(scale);
+            QVERIFY(w.windowTitle().startsWith(QFileInfo(w.document().imagePath).fileName()));
+            QVERIFY(w.windowTitle().contains(" × ") && w.windowTitle().contains("px"));
+            QVERIFY(!w.windowTitle().contains("©") && !w.windowTitle().contains("MoonLabeler"));
+            QVERIFY(canvas->toolTip().contains(moon::ui("滚轮缩放","Scroll to zoom")));
             QVERIFY(!bottom->findChild<QPushButton *>("zoomIn"));
-            if (code=="zh_TW") QVERIFY(w.windowTitle().contains("月面照片標註"));
-            QCOMPARE(language->currentData().toString(),code);
+            auto *openButton=top->findChild<QPushButton *>("open");
+            QVERIFY(openButton && !openButton->icon().isNull());
+            QCOMPARE(openButton->accessibleName(),moon::ui("打开…","Open…"));
             auto box=[top](QWidget *item){return QRect(item->mapTo(top,QPoint()),item->size());};
             for (int width : {925,1280,1440}) {
                 w.resize(width,680);
-                title->setText(width==925 ? longName : QFileInfo(w.document().imagePath).fileName());
                 QApplication::processEvents();
                 QTRY_COMPARE(top->height(),top->sizeHint().height());
                 preview(*top,"toolbar-"+code+"-"+QString::number(width));
-                preview(*header,"header-"+code+"-"+QString::number(width));
                 QCOMPARE(w.width(),width);
-                QCOMPARE(header->width(),canvas->width());
-                QVERIFY(title->geometry().right()<size->x() && size->geometry().right()<details->x());
-                QVERIFY(header->rect().contains(details->geometry()));
-                QRect previous;
-                QList<const char *> tools{"open","openProjectButton","save","export","exportSvgButton",
-                                          "actualSize","fitWindow","zoomIn","zoomOut"};
-                bool compact=false;
+                QCOMPARE(canvas->mapTo(&w,QPoint()).y(),top->mapTo(&w,QPoint()).y()+top->height());
 #ifdef Q_OS_MACOS
                 if (QGuiApplication::platformName()=="cocoa") {
                     QVERIFY(w.menuBar()->isNativeMenuBar());
                     QVERIFY(w.menuBar()->toNSMenu());
                     QCOMPARE(top->mapTo(&w,QPoint()).y(),0);
                 }
-                auto *more=top->findChild<QPushButton *>("toolbarOverflow");
-                QVERIFY(more && more->menu());
-                compact=more->isVisible();
-                if (width==925) QVERIFY(compact);
-                if (width==1440) QVERIFY(!compact);
-                QVERIFY2(top->height()<=36,qPrintable(QString::number(top->height())));
-                if (compact) {
-                    QVERIFY(!language->isVisible());
-                    QCOMPARE(labels->isVisible(),mask->isVisible());
-                    if (code!="en") QVERIFY(labels->isVisible());
-                    if (labels->isVisible()) tools.append({"showLabels","showMask"});
-                    QVERIFY(more->menu()->actions().contains(w.menuBar()->findChild<QAction *>("switchLanguage")));
-                    QCOMPARE(more->menu()->actions().size(),8);
-                    tools.append("toolbarOverflow");
-                }
 #endif
-                if (!compact) tools.append({"showLabels","showMask","openExample","computeSettings","language","help","credits"});
+                QVERIFY2(top->height()<=36,qPrintable(QString::number(top->height())));
+                QRect previous;
+                const QList<const char *> tools{"open","save","export","exportSvgButton",
+                                                "actualSize","fitWindow","zoomIn","zoomOut","showLabels","showMask"};
                 for (auto name:tools) {
                     auto *item=top->findChild<QWidget *>(name);
                     QVERIFY2(item && item->isVisible() && item->isEnabled(),name);
@@ -235,25 +277,18 @@ private slots:
                     QVERIFY2(top->rect().contains(rect),name);
                     QVERIFY2(rect.width()>=item->sizeHint().width(),name);
                     if (!previous.isEmpty()) {
-                        const bool wraps=item==labels && previous.bottom()<rect.top();
-                        QVERIFY2(wraps || (previous.right()<rect.left() && qAbs(rect.center().y()-previous.center().y())<=2),name);
-                        if (width==1440 && code!="en") QVERIFY(!wraps);
+                        QVERIFY2(previous.right()<rect.left(),name);
+                        QVERIFY2(qAbs(rect.center().y()-previous.center().y())<=2,name);
                     }
                     previous=rect;
                 }
                 QVERIFY(top->width()-previous.right()<=24);
-                if (compact) continue;
-                const auto a=box(labels), b=box(mask), l=box(language);
-                QVERIFY(b.left()-a.right()-1>=12);
-                QVERIFY(l.left()-b.right()-1>=16);
-                QVERIFY(l.width()>=language->sizeHint().width());
-                QVERIFY(l.width()>=language->fontMetrics().horizontalAdvance(language->accessibleName())+30);
+                QVERIFY(box(mask).left()-box(labels).right()-1>=12);
                 for (auto *item : {labels,mask}) {
                     QVERIFY(item->isVisible() && top->rect().contains(box(item)));
                     QVERIFY(item->width()>=item->fontMetrics().horizontalAdvance(item->text())+20);
                     QCOMPARE(top->childAt(box(item).center()),item);
                 }
-                QVERIFY(top->rect().contains(l));
             }
             auto *fit=top->findChild<QPushButton *>("fitWindow");
             auto *plus=top->findChild<QPushButton *>("zoomIn");
@@ -285,9 +320,6 @@ private slots:
             preview(*top,"toolbar-disabled-"+code);
             QVERIFY2(brightest>90 && brightest<180,qPrintable(QString("Disabled label peak %1").arg(brightest)));
             top->setEnabled(true);
-            language->setFocus();
-            canvas_tests::wheel(language,-120);
-            QCOMPARE(language->currentData().toString(),code);
             for (auto *item : {labels,mask}) {
                 const bool before=item->isChecked();
                 QTest::mouseClick(item,Qt::LeftButton);
@@ -295,7 +327,6 @@ private slots:
                 QTest::mouseClick(item,Qt::LeftButton);
                 QCOMPARE(item->isChecked(),before);
             }
-#ifdef Q_OS_MACOS
             auto *toggle=w.menuBar()->findChild<QAction *>("showToolbar");
             auto *labelMenu=w.menuBar()->findChild<QAction *>("showLabelsAction");
             auto *maskMenu=w.menuBar()->findChild<QAction *>("showMaskAction");
@@ -314,7 +345,6 @@ private slots:
             toggle->trigger();
             QTRY_COMPARE(canvas->height(),fullHeight);
             QVERIFY(top->isVisible());
-#endif
             QCOMPARE(w.document().json,original);
         }
     }
@@ -323,22 +353,22 @@ private slots:
         w.show();
         QApplication::processEvents();
         for (const QString code : {"zh_CN","zh_TW","en"}) {
-            auto *locale=w.centralWidget()->findChild<QComboBox *>("language");
-            QVERIFY(locale);
-            locale->setCurrentIndex(locale->findData(code));
-            locale->activated(locale->currentIndex());
+            QVERIFY(language_actions::select(w,code));
             QApplication::processEvents();
-            auto *top=w.centralWidget()->findChild<QWidget *>("topBar");
+            QVERIFY(!w.centralWidget()->findChild<QWidget *>("topBar")->isVisible());
             for (const bool about:{false,true}) {
-                auto *button=top->findChild<QPushButton *>(about ? "credits" : "help");
-                QVERIFY(button && button->isEnabled());
-                button->click();
+                auto *action=w.menuBar()->findChild<QAction *>(about ? "credits" : "help");
+                QVERIFY(action && action->isEnabled());
+                action->trigger();
                 const QString id=about ? "editorCredits" : "editorHelp";
                 auto *dialog=w.findChild<QDialog *>(id);
                 QVERIFY(dialog && dialog->isVisible());
+                auto *version=dialog->findChild<QLabel *>(id+"Version");
+                QVERIFY(version && version->text().contains(qApp->applicationVersion()));
+                QVERIFY(!version->text().contains("MoonLabeler"));
                 auto *pages=dialog->findChild<QTabWidget *>(id+"Tabs");
                 QVERIFY(pages && pages->count()==5);
-                button->click();
+                action->trigger();
                 QCOMPARE(w.findChildren<QDialog *>(id).size(),1);
                 preview(*dialog,id+"-"+code);
                 for (int i=0;i<pages->count();++i) {
@@ -481,10 +511,7 @@ private slots:
         const auto model=w.document().json;
         const auto positionBefore=canvas->view().centre;
         for (auto code:{"en","zh_TW","zh_CN"}) {
-            auto *lang=w.centralWidget()->findChild<QComboBox *>("language");
-            QVERIFY(lang);
-            lang->setCurrentIndex(lang->findData(code));
-            lang->activated(lang->currentIndex());
+            QVERIFY(language_actions::select(w,code));
             QApplication::processEvents();
             const auto *panels=w.centralWidget()->findChild<QTabWidget *>("panels");
             auto *next=w.centralWidget()->findChild<Canvas *>("canvas");

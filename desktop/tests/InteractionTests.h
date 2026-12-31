@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "LanguageActions.h"
 #include "Window.h"
 #include <QtTest/QtTest>
 #include <QtWidgets>
@@ -23,7 +24,24 @@ inline void testDocumentInteraction(const moon::Project &demo) {
     auto action=[&](const char *name){ return w.menuBar()->findChild<QAction *>(name); };
     QVERIFY(panels && canvas && cancel && exportButton && svgButton && zoomIn && labels && mask);
     QVERIFY(action("exportPng") && action("exportSvg") && action("zoomInAction") && action("zoomOutAction"));
-    QVERIFY(action("openProject") && action("switchLanguage"));
+    auto *fileMenu=w.menuBar()->findChild<QMenu *>("fileMenu");
+    QVERIFY(fileMenu);
+    int openCount=0;
+    for (auto *item : fileMenu->actions()) {
+        QVERIFY(item->objectName()!="openProject");
+        if (item->objectName()!="openFile") continue;
+        ++openCount;
+        QVERIFY(item->isVisible() && item->isEnabled());
+        QCOMPARE(item->shortcut(),QKeySequence(QKeySequence::Open));
+    }
+    QCOMPARE(openCount,1);
+    for (const auto *name : {"openProject","switchLanguage"}) {
+        auto *shortcut=action(name);
+        QVERIFY(shortcut && shortcut->parent()==w.menuBar());
+        QVERIFY(!w.menuBar()->actions().contains(shortcut));
+        for (auto *menu : w.menuBar()->findChildren<QMenu *>())
+            QVERIFY(!menu->actions().contains(shortcut));
+    }
     QCOMPARE(action("openProject")->shortcut(),QKeySequence("Ctrl+Shift+O"));
     QCOMPARE(action("switchLanguage")->shortcut(),QKeySequence("Ctrl+Shift+L"));
     QVERIFY(action("zoomInAction")->shortcuts().contains(QKeySequence("Ctrl++")));
@@ -130,22 +148,16 @@ inline void testDocumentInteraction(const moon::Project &demo) {
     QVERIFY(!w.isWindowModified());
     auto *list=w.findChild<QToolButton *>("labelList");
     auto *filter=w.findChild<QLineEdit *>("labelFilter");
-    auto *language=w.findChild<QComboBox *>("language");
-    QVERIFY(list && filter && language);
+    const auto code=language_actions::checked(w);
+    QVERIFY(list && filter && !code.isEmpty());
     list->setChecked(true);
     filter->setText("Copernicus");
-    const auto code=language->currentData();
-    const auto select=[&](const QVariant &value){
-        auto *box=w.centralWidget()->findChild<QComboBox *>("language");
-        box->setCurrentIndex(box->findData(value));
-        emit box->activated(box->currentIndex());
-    };
-    select("zh_TW");
+    QVERIFY(language_actions::select(w,"zh_TW"));
     QCOMPARE(w.document().json,loaded);
     QVERIFY(w.centralWidget()->findChild<QToolButton *>("labelList")->isChecked());
     QCOMPARE(w.centralWidget()->findChild<QLineEdit *>("labelFilter")->text(),QString("Copernicus"));
     QVERIFY(w.open(demo.imagePath));
     QCOMPARE(w.document().style().value("language").toString(),QString("双语（繁体）"));
     QCOMPARE(w.document().json.value("utc").toString(),QString("2026-09-26T12:00:00.456Z"));
-    select(code);
+    QVERIFY(language_actions::select(w,code));
 }

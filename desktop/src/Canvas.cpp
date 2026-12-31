@@ -216,7 +216,9 @@ void Canvas::refresh(bool sceneChanged) {
                       : QJsonArray{});
     if (!selectedLabel.isEmpty() && !selection()) selectedLabel.clear();
     if (!ready()) {
-        open->setText(ui("打开照片", "Open photo"));
+        open->setText(ui("打开…", "Open…"));
+        open->setAccessibleName(ui("打开照片或工程","Open a photo or project"));
+        open->setToolTip(open->accessibleName()+"  "+QKeySequence(QKeySequence::Open).toString(QKeySequence::NativeText));
         demo->setText(ui("打开示例", "Open example"));
         layoutWelcome();
     }
@@ -492,9 +494,9 @@ void Canvas::layoutWelcome() {
 }
 
 void Canvas::paintWelcome(QPainter &p) const {
-    const int titleY = open->y() - 94;
+    const int hintY = open->y() - 52;
     const double r = welcomeRadius(size());
-    const QPointF center(width()*.5, titleY-r-59);
+    const QPointF center(width()*.5, hintY-r-61);
     QFont f = font();
     if (r >= 36 && !welcomeMoon().isNull()) {
         p.save();
@@ -555,17 +557,11 @@ void Canvas::paintWelcome(QPainter &p) const {
         p.restore();
     }
     f = font();
-    f.setWeight(QFont::DemiBold);
-    f.setPixelSize(29);
+    f.setPixelSize(15);
     p.setFont(f);
-    p.setPen(QColor("#f1f0ec"));
-    p.drawText(QRect(0,titleY,width(),40), Qt::AlignCenter, "MoonLabeler");
-    f.setWeight(QFont::Normal);
-    f.setPixelSize(14);
-    p.setFont(f);
-    p.setPen(QColor("#a8b3c3"));
-    p.drawText(QRect(8,titleY+42,width()-16,40), Qt::AlignHCenter | Qt::TextWordWrap,
-               ui("拖入月面照片或 .moonlabel 工程", "Drop a lunar photo or .moonlabel project here"));
+    p.setPen(QColor("#c4d0df"));
+    p.drawText(QRect(8,hintY,width()-16,40), Qt::AlignHCenter | Qt::TextWordWrap,
+               ui("将月面照片或工程文件拖到这里", "Drop a lunar photo or project here"));
 }
 
 // At fractional DPI the logical edge can bisect a device pixel. The opaque

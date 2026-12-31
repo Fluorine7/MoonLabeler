@@ -36,23 +36,6 @@ QWidget *row(std::initializer_list<QWidget *> items) {
     return container;
 }
 
-// Accessibility and the hover tooltip retain the full text even on narrow canvases.
-class PhotoTitle final : public QLabel {
-    Qt::TextElideMode mode;
-public:
-    QString compact;
-    explicit PhotoTitle(Qt::TextElideMode mode) : mode(mode) { setTextFormat(Qt::PlainText); }
-private:
-    void paintEvent(QPaintEvent *event) override {
-        const auto area = contentsRect();
-        const auto caption = !compact.isEmpty() && fontMetrics().horizontalAdvance(text())>area.width() ? compact : text();
-        const auto clipped = fontMetrics().elidedText(caption,mode,area.width());
-        if (clipped==text()) return QLabel::paintEvent(event);
-        QPainter p(this);
-        style()->drawItemText(&p,area,alignment() | Qt::TextSingleLine,palette(),isEnabled(),clipped,foregroundRole());
-    }
-};
-
 QLabel *note(const QString &text) {
     auto *label = new QLabel(text);
     label->setTextFormat(Qt::PlainText);
@@ -238,10 +221,8 @@ void Window::setup() {
         QMenu::item:selected, QMenuBar::item:selected { background:#424f60; }
         QWidget#topBar { background:#1c222a; border-bottom:1px solid #303945; }
         QWidget#toolbarDivider { background:#374251; }
-        QWidget#canvasHeader { background:#141a22; border-bottom:1px solid #303945; }
         QWidget#bottomBar { background:#171c23; border-top:1px solid #303945; }
-        QLabel#fileName { color:#e2e9f2; font-weight:600; }
-        QLabel#canvasDetails, QLabel#photoSize, QLabel#zoom { color:#9badc0; font-size:12px; }
+        QLabel#zoom { color:#9badc0; font-size:12px; }
         QLabel#note, QLabel#status { color:#aebaca; font-size:12px; }
         QLabel#count { color:#efc589; font-size:12px; font-weight:500; }
         QPushButton, QToolButton, QComboBox, QAbstractSpinBox, QLineEdit {
@@ -310,22 +291,17 @@ void Window::setup() {
         QSlider::handle:horizontal { background:#efc589; width:13px; margin:-5px 0; border-radius:6px; }
         QSplitter::handle { background:#323b46; }
         QToolTip { background:#222b37; color:#ffffff; border:1px solid #455161; padding:4px; }
-        QWidget#topBar QPushButton, QWidget#topBar QComboBox#language {
+        QWidget#topBar QPushButton {
             background:transparent; color:#c4d0df; border:1px solid transparent;
-            border-radius:6px; padding:5px 4px; min-height:20px;
+            border-radius:5px; padding:2px 6px; min-height:20px; min-width:18px;
         }
-        QWidget#topBar QPushButton:hover, QWidget#topBar QComboBox#language:hover { background:#303b4a; color:#f1f5fb; }
-        QWidget#topBar QPushButton:pressed, QWidget#topBar QComboBox#language:on { background:#3b485b; }
-        QWidget#topBar QPushButton:focus, QWidget#topBar QComboBox#language:focus { border-color:#7088a4; }
-        QWidget#topBar QPushButton:disabled, QWidget#topBar QComboBox#language:disabled { color:#7d899a; }
-        QWidget#topBar QPushButton#open { background:#e9bc73; color:#211e19; padding:5px 13px; font-weight:600; }
-        QWidget#topBar QPushButton#open:hover { background:#f4ce90; }
-        QWidget#topBar QPushButton#open:pressed { background:#cb9b57; }
-        QWidget#topBar QPushButton#open:disabled { background:#4a4335; color:#a59a86; }
+        QWidget#topBar QPushButton:hover { background:#303b4a; color:#f1f5fb; }
+        QWidget#topBar QPushButton:pressed { background:#3b485b; }
+        QWidget#topBar QPushButton:focus { border-color:#7088a4; }
+        QWidget#topBar QPushButton:disabled { color:#7d899a; }
         QWidget#topBar QPushButton#zoomIn, QWidget#topBar QPushButton#zoomOut {
-            min-width:19px; padding:4px 6px; min-height:22px; font-size:17px;
+            padding:1px 6px; min-height:22px; font-size:17px;
         }
-        QWidget#topBar QComboBox#language::drop-down { width:20px; }
         QPushButton#cancelTask { min-height:16px; padding:2px 8px; }
     )");
     auto *shell = new QWidget;
@@ -340,43 +316,13 @@ void Window::setup() {
     tabs->setObjectName("panels");
     tabs->setMinimumWidth(language=="en" ? 398 : 355);
     tabs->setMaximumWidth(570);
-    layout->addWidget(toolbar(!view || view->labels, view && view->mask));
+    topBar=toolbar(!view || view->labels, view && view->mask);
+    layout->addWidget(topBar);
 
     auto *split = new QSplitter;
     split->setHandleWidth(1);
     split->setChildrenCollapsible(false);
-    auto *photo = new QWidget;
-    auto *stack = new QVBoxLayout(photo);
-    stack->setContentsMargins(0,0,0,0);
-    stack->setSpacing(0);
-    fileName = new PhotoTitle(Qt::ElideMiddle);
-    fileName->setObjectName("fileName");
-    fileName->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-    fileName->setMinimumWidth(96);
-    dimensions = new QLabel;
-    dimensions->setObjectName("photoSize");
-#ifdef Q_OS_MACOS
-    const QString modifier="Cmd";
-#else
-    const QString modifier="Ctrl";
-#endif
-    const auto drag=ui("按住 %1 拖动标签","Hold %1 and drag labels").arg(modifier);
-    auto *details = new PhotoTitle(Qt::ElideRight);
-    details->setObjectName("canvasDetails");
-    details->setText(ui("滚轮缩放 · %1 · 双击编辑文字","Scroll to zoom · %1 · Double-click to edit text").arg(drag));
-    details->compact=ui("滚轮缩放 · %1 拖标注 · 双击改名","Zoom · %1-drag · Double-click to edit").arg(modifier);
-    details->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
-    details->setMinimumWidth(1);
-    details->setToolTip(details->text());
-    canvas->setToolTip(ui("滚轮缩放 · 拖动平移\n%1 · 双击编辑文字",
-                          "Scroll to zoom · Drag to pan\n%1 · Double-click to edit text").arg(drag));
-    auto *header=row({fileName,dimensions,details});
-    header->setObjectName("canvasHeader");
-    header->layout()->setContentsMargins(16,9,16,9);
-    static_cast<QHBoxLayout *>(header->layout())->setStretch(0,1);
-    stack->addWidget(header);
-    stack->addWidget(canvas,1);
-    split->addWidget(photo);
+    split->addWidget(canvas);
     tabs->setDocumentMode(true);
     tabs->tabBar()->setDrawBase(false);
     tabs->tabBar()->setExpanding(true);
@@ -417,9 +363,7 @@ void Window::setup() {
     static_cast<QHBoxLayout *>(bottom->layout())->setStretch(0,1);
     layout->addWidget(bottom);
     setCentralWidget(shell);
-    setWindowTitle(QStringLiteral("MoonLabeler %1 · %2 · © Fluorine Zhu（正七价的氟离子）[*]")
-                   .arg(qApp->applicationVersion(),ui("月面照片标注","Lunar photo annotation")));
-    updatePhotoHeader();
+    updateDocumentUi();
     connections();
     // Process the replacement widget's first resize before restoring the photo centre.
     if (isVisible()) shell->show();
@@ -432,8 +376,6 @@ void Window::setup() {
 }
 
 void Window::connections() {
-    connect(canvas,&Canvas::openRequested,this,[this]{ choose(); });
-    connect(canvas,&Canvas::demoRequested,this,[this]{ openInteractive(resource("demo.moonlabel")); });
     connect(canvas,&Canvas::fileDropped,this,&Window::openInteractive);
     for (auto *slider:tabs->widget(1)->findChildren<QSlider *>()) {
         connect(slider,&QSlider::sliderPressed,canvas,[view=canvas]{view->setAdjustingLayers(true);});
@@ -558,17 +500,32 @@ void Window::actions() {
     setWindowModified(!project.image.isNull() && saved!=project.json);
 }
 
-void Window::updatePhotoHeader() {
-    const bool hasPhoto=!project.image.isNull();
-    const auto name=QFileInfo(project.imagePath).fileName();
-    fileName->setText(name.isEmpty() ? ui("月面照片","Lunar photo") : name);
-    fileName->setToolTip(project.imagePath);
-    dimensions->setVisible(hasPhoto);
-    if (hasPhoto) {
-        const auto numbers=QLocale(QLocale::English);
-        dimensions->setText(QString("%1 × %2 px   ·").arg(numbers.toString(project.image.width()),
-                                                            numbers.toString(project.image.height())));
+void Window::updateDocumentUi() {
+    const bool loaded=!project.image.isNull();
+    showToolbar->setEnabled(loaded);
+    topBar->setVisible(loaded && showToolbar->isChecked());
+    if (!loaded) {
+#ifdef Q_OS_MACOS
+        // macOS already displays the application name in the system menu.
+        setWindowTitle(ui("月面照片标注","Lunar photo annotation"));
+#else
+        setWindowTitle("MoonLabeler");
+#endif
+        return;
     }
+#ifdef Q_OS_MACOS
+    const QString modifier="Cmd";
+#else
+    const QString modifier="Ctrl";
+#endif
+    const auto drag=ui("按住 %1 拖动标签","Hold %1 and drag labels").arg(modifier);
+    canvas->setToolTip(ui("滚轮缩放 · 拖动平移\n%1 · 双击编辑文字",
+                          "Scroll to zoom · Drag to pan\n%1 · Double-click to edit text").arg(drag));
+    const auto name=QFileInfo(project.imagePath).fileName();
+    const QLocale numbers(QLocale::English);
+    setWindowTitle(QStringLiteral("%1[*]  ·  %2 × %3 px")
+                   .arg(name.isEmpty() ? ui("月面照片","Lunar photo") : name,
+                        numbers.toString(project.image.width()),numbers.toString(project.image.height())));
 }
 
 void Window::inform(const QString &text) {
@@ -609,6 +566,10 @@ void Window::closeEvent(QCloseEvent *event) {
     else event->ignore();
 }
 
+static QString projectFilter() {
+    return ui("工程文件","Projects")+" (*.moonlabel)";
+}
+
 static QString photoFilter(bool includeProjects=false) {
     const auto formats=QImageReader::supportedImageFormats();
     QStringList patterns;
@@ -622,13 +583,13 @@ static QString photoFilter(bool includeProjects=false) {
     auto images=ui("照片","Images")+" ("+suffixes+")";
     if (!includeProjects) return images;
     return ui("照片与工程","Photos and projects")+" (*.moonlabel "+suffixes+
-           ");;MoonLabeler (*.moonlabel);;"+images+";;All (*)";
+           ");;"+projectFilter()+";;"+images+";;"+ui("所有文件","All files")+" (*)";
 }
 
 void Window::choose(bool projectsOnly) {
     if (task) return;
-    const auto path=QFileDialog::getOpenFileName(this,projectsOnly ? ui("打开工程","Open project") : ui("打开","Open"),
-                                                {},projectsOnly ? "MoonLabeler (*.moonlabel)" : photoFilter(true));
+    QString filter=projectsOnly ? projectFilter() : QString{};
+    const auto path=QFileDialog::getOpenFileName(this,ui("打开","Open"),{},photoFilter(true),&filter);
     if (!path.isEmpty()) openInteractive(path);
 }
 
@@ -687,7 +648,7 @@ void Window::acceptDocument(Document &&document) {
         anchors->setCurrentRow(-1);
     }
     canvas->setDocument(&project,&scene);
-    updatePhotoHeader();
+    updateDocumentUi();
     centralWidget()->findChild<QCheckBox *>("showMask")->setChecked(false);
     resetCalibrationPanel();
     actions();
