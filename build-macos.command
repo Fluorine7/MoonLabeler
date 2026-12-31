@@ -5,7 +5,6 @@ root="$(cd "$(dirname "$0")" && pwd)"
 build="${MOON_BUILD_DIR:-$root/build/native-macos}"
 dist="${MOON_DIST_DIR:-$root/dist}"
 output="$dist/native-macos"
-archive="MoonLabeler-Native-macos-arm64.zip"
 export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-6}"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 args=(-DBUILD_TESTING=ON)
@@ -73,6 +72,9 @@ awk '/^\t/ && ($1 ~ /[Pp]ython|PySide|shiboken/ || $1 ~ /^\// && $1 !~ /^\/(Syst
 unset QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH MOONLABELER_DATA DYLD_FRAMEWORK_PATH DYLD_LIBRARY_PATH
 test -x "$app/Contents/MacOS/MoonLabeler"
 MOON_DIST_DIR="$stage" QT_QPA_PLATFORM=offscreen "$root/start-mac.command" --check
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid macOS bundle version" >&2; exit 1; }
+archive="MoonLabeler-$version-macos-arm64.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$archive"
 if [[ -e "$final" ]]; then
     [[ -x "$final/Contents/MacOS/MoonLabeler" ]] || { echo "Unexpected bundle at $final" >&2; exit 1; }

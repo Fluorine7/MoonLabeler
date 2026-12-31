@@ -35,7 +35,6 @@ if (-not $env:CMAKE_BUILD_PARALLEL_LEVEL) { $env:CMAKE_BUILD_PARALLEL_LEVEL = '4
 if (-not $env:VCPKG_MAX_CONCURRENCY) { $env:VCPKG_MAX_CONCURRENCY = $env:CMAKE_BUILD_PARALLEL_LEVEL }
 $dist = Join-Path $root 'dist'
 $output = Join-Path $dist 'native-windows'
-$archive = Join-Path $dist 'MoonLabeler-Native-windows-x64.zip'
 function Invoke-MoonBuildStep([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program failed (exit $LASTEXITCODE)." }
@@ -47,6 +46,9 @@ Invoke-MoonBuildStep 'cmake' @(
 )
 Invoke-MoonBuildStep 'cmake' @('--build', $BuildDir)
 Invoke-MoonBuildStep 'ctest' @('--test-dir', $BuildDir, '--output-on-failure')
+$version = (Get-Item -LiteralPath (Join-Path $BuildDir 'bin\MoonLabeler.exe')).VersionInfo.ProductVersion
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid Windows product version: $version" }
+$archive = Join-Path $dist "MoonLabeler-$version-windows-x64.zip"
 
 # Only discard files that have replacements. Leave unrelated contents and links
 # in the saved directory, away from both the active DLL search path and the ZIP.

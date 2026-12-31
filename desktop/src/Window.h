@@ -23,7 +23,7 @@ class QToolButton;
 class QVBoxLayout;
 
 namespace moon {
-inline constexpr auto desktopVersion = "0.12.10-native";
+inline constexpr auto desktopVersion = MOONLABELER_DESKTOP_VERSION;
 class CaptureTime;
 class Window final : public QMainWindow {
 public:

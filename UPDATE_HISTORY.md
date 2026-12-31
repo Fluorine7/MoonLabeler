@@ -2,11 +2,42 @@
 
 [项目主页](README.md) · [中文指南](README.zh-CN.md)
 
-## C++ 桌面版 / Native desktop
+## 0.13.0
 
-- Windows x64 和 Apple Silicon Mac 改用 C++17 与 Qt 6，共用识别、排版和导出代码。Python 0.12.10 已保存在 [archive/python](https://github.com/Fluorine7/MoonLabeler/tree/archive/python)。
-- 恢复工具栏缩放、使用说明、版权和致谢。切换界面语言时保留蒙版显示状态。点击原始大小后，窗口缩放不再改变 100% 的比例。
-- Windows and macOS now share a native desktop application, including registration, typography and export. Both packaging scripts stage clean installations before replacing previous builds.
+2026-12-31 · 主分支 / Main branch
+
+### Windows 和 macOS 改用同一套 C++ 桌面应用
+
+从 0.12.10 升级后，日常使用和构建都无需安装 Python。Windows x64 和 Apple Silicon Mac 共用 C++17 与 Qt 6 的识别、标注、地图和导出代码。[下载说明](README.md#下载应用--app-downloads)列出了两个平台的安装包及启动方式。
+
+**识别和大图操作**
+
+- 安装包包含地名、标注字体、JPL DE421 星历和全球基础 LOLA 高程。整月和局部照片可离线配准。下载未缓存的 NASA 参考影像、在线更新 USGS 地名库时才需要联网。
+- 局部照片可并行搜索坑群与地形，分块复用内存，减少大图配准时的峰值占用。保留原有采样分辨率、镜像搜索和独立验证条件。两端按相同顺序选取匹配点。
+- 缩放和平移时复用已绘制的文字，停下后完成高清绘制。拖动地图图层透明度或受光阈值时复用已有地图和标签位置。导出仍按照片原始分辨率绘制。
+
+**校准和编辑**
+
+- **文件 → 打开…** 同时接受照片和工程。macOS 使用系统菜单栏，窗口保留一排常用按钮。工具栏可隐藏，右下角显示缩放比例。修复保存确认等对话框在浅色系统下文字难以辨认的问题。
+- 拍摄时间支持分格输入、连续输入和带时区粘贴。Ctrl+F 或 ⌘F 可直接搜索参考坑，取点后能接着搜索下一处。画笔、多边形和橡皮擦可以排除水印等干扰，蒙版随工程保存。
+- F1 打开使用说明。**关于 MoonLabeler** 收录版本、版权、致谢、数据来源和许可。切换界面语言保留缩放、画布位置和蒙版显示状态。
+
+**旧工程与跨平台排版**
+
+- [工程格式](docs/project-format.md)仍为 `.moonlabel` v2，可直接恢复已保存的配准和手工编辑。请保留原照片和自选高程数据。使用旧版自定义地名库时，请从 **帮助 → 导入本地 USGS 地名库** 导入。详见[迁移步骤](README.zh-CN.md#从旧版迁移)。
+- 使用相同数据和内置字体时，Windows 与 macOS 按相同尺寸计算文字避让。自动测试比较手动配准、镜像识别以及原始标注和七种艺术样式的地名、顺序、字号、位置、外框和引线。旧工程重新排版时，密集处自动选择的标签可能与 Python 版不同。
+- SVG 保留可编辑的文字并嵌入用到的内置字体。自选系统字体需在目标电脑上安装。要保留每个像素的外观，请同时导出 PNG。
+
+### English
+
+Version 0.13.0 moves the main desktop app to C++17 and Qt 6 on Windows x64 and Apple Silicon Macs. The app includes the catalog, fonts, DE421 ephemeris and base LOLA elevation data. You can register and annotate photos offline without installing Python.
+
+- Close-up registration searches crater groups and terrain in parallel and reuses memory across tiles. The matching resolution and independent checks are preserved. Zooming and panning reuse rendered text, and live map adjustments keep label positions stable.
+- **File → Open…** accepts photos and projects. Paste a timestamp with a time zone, use Ctrl+F or ⌘F to add control points, or mask overlays with the brush and polygon tools. The compact toolbar can be hidden. Save prompts remain legible on light desktops.
+- Existing `.moonlabel` v2 projects retain registration and manual edits. Move the source photo and custom elevation files with the project. Reimport custom USGS catalogs from **Help**. The shared fonts may change automatic label selection when regenerating older layouts.
+- CI compares manual registration, mirrored recognition and eight label styles across Windows and macOS. SVG embeds the bundled fonts it uses. Keep a PNG for fixed rendering.
+
+[Python 0.12.10 源码归档 / Python archive](https://github.com/Fluorine7/MoonLabeler/tree/archive/python) · [Swift 客户端 / Swift client](swift/README.md)
 
 ## 0.12.10
 

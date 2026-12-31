@@ -1,6 +1,6 @@
 # MoonLabeler 工程与配准格式
 
-`.moonlabel` 是 UTF-8 JSON。识别或手动配准后点击“保存工程”，即可得到文件；下次用“打开工程”恢复，无须重新识别。交给其他软件时，需要同时提供原照片。
+`.moonlabel` 是 UTF-8 JSON。识别或手动配准后选择 **文件 → 保存工程**。下次用 **文件 → 打开…** 选择工程即可恢复，无须重新识别。交给其他软件时，需要同时提供原照片和用到的自选高程数据。
 
 可先读取仓库中的[合成示例工程](../examples/demo.moonlabel)。它是新增元数据之前的 v2 文件，也在兼容范围内。
 
@@ -8,8 +8,8 @@
 
 ## 版本与兼容
 
-- 根节点的 `format` 必须为 `"MoonLabeler"`，`version` 必须为整数 `2`，不是应用版本号。
-- 本次新增 `image_size`、`coordinate_system`，不改变已有字段或格式版本。旧版 MoonLabeler 会忽略新字段；新版本继续读取旧工程。
+- 根节点的 `format` 必须为 `"MoonLabeler"`，`version` 必须为整数 `2`。应用版本与工程格式独立，MoonLabeler 0.13.0 继续读写 v2 工程。
+- `image_size`、`coordinate_system` 是可选字段。旧版 MoonLabeler 会忽略这两个字段，新版本继续读取旧工程。
 - 读取者应忽略不使用的字段；遇到未知格式版本或坐标约定应拒绝套用旧公式。
 - 旧工程没有 `image_size` 或值为 `null` 时，从原照片读取尺寸；没有 `coordinate_system` 时，使用下述约定。
 
@@ -82,7 +82,7 @@
 2. `q = R/D`，`depth = dot(v, observer)`，`denom = 1 - q*depth`。
 3. 投影坐标 `u = dot(v, right)/denom`，`w = -dot(v, north)/denom`。
 4. `p = matrix @ [u, w, 1]`，得到理想照片坐标。
-5. 若有畸变，`d = (p-center)/scale`，实际照片坐标为 `p + k*d*dot(d,d)*scale`。
+5. 若有畸变，令 `d = (p-center)/scale`，`r2 = dot(d,d)`，实际照片坐标为 `p + d*scale*r2*(k + k2*r2)`。旧工程缺少 `k2` 时取 0。
 
 仅保留 `depth > q*dot(v,v)` 且最终坐标位于照片范围内的点。判断范围时使用畸变后的坐标。
 

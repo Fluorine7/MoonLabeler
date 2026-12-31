@@ -1,6 +1,6 @@
 # MoonLabeler Swift
 
-**Swift 0.12.10 · 对应 C++ 桌面版 0.12.10**。在应用中点“致谢”可查看当前打开的版本。SwiftUI / AppKit 负责窗口、画布和编辑，Swift 与原生 C/C++ 负责计算。运行无需 Python、Qt、Homebrew 或单独安装 OpenCV。
+**Swift 0.12.10** 独立维护版本号。Windows 和 macOS 共用的 [C++ 桌面版](../README.md)已升级至 0.13.0。在 Swift 应用中点“致谢”可查看当前打开的版本。SwiftUI / AppKit 负责窗口、画布和编辑，Swift 与原生 C/C++ 负责计算。运行无需 Python、Qt、Homebrew 或单独安装 OpenCV。
 
 Swift 版的说明、构建入口、许可和署名文件位于 `swift/`。两版共享 C++ 识别核心、数据和应用图标，构建时请保留完整仓库。`.build/`、`dist/`、下载的星历和 DEM 二进制文件由本目录的 `.gitignore` 排除。
 

@@ -1,4 +1,6 @@
-# MoonLabeler 原生桌面版
+# MoonLabeler 0.13.0 原生桌面版
+
+[下载桌面应用](../README.md#下载应用--app-downloads) · [从旧版迁移](../README.zh-CN.md#从旧版迁移) · [本版更新](../UPDATE_HISTORY.md#0130) · [构建](#构建)
 
 Windows x64 和 Apple Silicon Mac 共用一套 C++17 与 Qt 6 界面。识别、地名、地图、工程读写与导出是本地代码。构建和运行应用无需创建 Python 环境，也无需编译 Swift。整月地形参考图可使用 GPU 加速。
 
@@ -67,11 +69,16 @@ Windows 的 LLVM-MinGW 构建在配置 OpenCV 时单独探测 pthreads，识别�
 
 内置字体的标注从字体文件读取相同的字形轮廓。PNG 按原图像素直接绘制文字，保留小数坐标，避免缩放预览带来的二次插值。SVG 保留可编辑文字并嵌入用到的内置字体。自选系统字体只保存字体名，缺失时回退到内置字体。手工输入字库外的字符、选择其他字体或使用忽略 SVG 内嵌字体的阅读器时，字形和抗锯齿可能不同。需要固定每个像素的外观时，请分享同一份 PNG。
 
-在**编辑 → 计算设置**或**参考 → 识别计算设置**选择自动或仅 CPU。自动模式优先使用 macOS Metal 或 Windows Direct3D 11 计算整月地形阴影。极区、掠射光和灰度临界值附近的像素由 CPU 复算。设备不可用或分带抽查发现像素不一致时，整张参考图改用 CPU 计算。环境变量 `MOONLABELER_COMPUTE=auto` 或 `MOONLABELER_COMPUTE=cpu` 可临时覆盖本机设置。构建时可传入 `-DMOON_ENABLE_GPU=OFF` 关闭 GPU 支持。
+在 **编辑 → 计算设置…** 选择自动或仅 CPU。自动模式优先使用 macOS Metal 或 Windows Direct3D 11 计算整月地形阴影。极区、掠射光和灰度临界值附近的像素由 CPU 复算。设备不可用或分带抽查发现像素不一致时，整张参考图改用 CPU 计算。环境变量 `MOONLABELER_COMPUTE=auto` 或 `MOONLABELER_COMPUTE=cpu` 可临时覆盖本机设置。构建时可传入 `-DMOON_ENABLE_GPU=OFF` 关闭 GPU 支持。
 
 ## 构建
 
-使用 CMake 3.24 以上版本和 Ninja。首次配置需要联网。CMake 会下载缺少的依赖源码、DE421 星历、月球姿态和基础 LOLA 高程，复用本地资源并将离线数据放入应用。OpenCV 只构建所需的原生模块和 EdgeDrawing。首次编译时间较长。两份脚本均执行 CTest、部署和独立启动检查，完成后生成 `dist/MoonLabeler-Native-*.zip`。
+使用 CMake 3.24 以上版本和 Ninja。首次配置需要联网。CMake 会下载缺少的依赖源码、DE421 星历、月球姿态和基础 LOLA 高程，复用本地资源并将离线数据放入应用。OpenCV 只构建所需的原生模块和 EdgeDrawing。首次编译时间较长。两份脚本均执行 CTest、部署和独立启动检查，完成后在 `dist/` 下生成对应平台的 ZIP。
+
+- macOS 生成 `MoonLabeler-0.13.0-macos-arm64.zip`。
+- Windows 生成 `MoonLabeler-0.13.0-windows-x64.zip`。
+
+升级应用版本时，同时修改根目录 `CMakeLists.txt` 的项目版本和 `vcpkg.json` 的 `version-string`。CMake 配置时会检查两者是否一致。程序、系统文件信息和 ZIP 名称使用同一版本号。工程格式版本和 Swift 版独立维护。
 
 ### macOS
 
