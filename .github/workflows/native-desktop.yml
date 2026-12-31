@@ -65,6 +65,12 @@ jobs:
         shell: pwsh
         run: |
           ./build-windows.ps1 -VcpkgRoot $env:VCPKG_INSTALLATION_ROOT
+      - name: Show Windows Qt test results
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $log = 'build/native-windows/desktop-tests.txt'
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding utf8 }
       # Preserve Qt's ABI-keyed packages even if a later editor build/test fails.
       - name: Save Windows library archives
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.vcpkg.outputs.cache-primary-key != '' && steps.vcpkg.outputs.cache-hit != 'true' }}

@@ -25,7 +25,6 @@
 #include "MapParity.inl"
 #include "CanvasParity.inl"
 #include <QSslSocket>
-#include <cstdio>
 
 static void preview(QWidget &window,const QString &name) {
     const auto folder=qEnvironmentVariable("MOON_TEST_PREVIEWS");
@@ -38,10 +37,6 @@ class MoonTests : public QObject {
     Q_OBJECT
     moon::Catalog catalog;
     moon::Project demo;
-public:
-    // CTest redirects stdout. Preserve Qt's named failure and exception text
-    // even if the Windows crash handler terminates the process immediately.
-    static void initMain() { std::setvbuf(stdout,nullptr,_IONBF,0); }
 private slots:
     void initTestCase() {
         moon::configureRegistrationThreads();
@@ -86,22 +81,22 @@ private slots:
     void captureTime() { testCaptureTime(demo); }
     void maskHistory() { testMaskHistory(demo); }
     void siftWorkspace() { testSiftWorkspace(); }
-    void registrationParity() { testRegistrationParity(demo,catalog); }
-    void referenceParity() { testReferenceParity(demo,catalog); }
-    void catalogImport() { testCatalogImport(catalog); }
+    void registrationParity() { QVERIFY_THROWS_NO_EXCEPTION(testRegistrationParity(demo,catalog)); }
+    void referenceParity() { QVERIFY_THROWS_NO_EXCEPTION(testReferenceParity(demo,catalog)); }
+    void catalogImport() { QVERIFY_THROWS_NO_EXCEPTION(testCatalogImport(catalog)); }
     void featureDetails() { testFeatureDetails(catalog); }
-    void sceneParity() { testSceneParity(demo,catalog); }
-    void mapParity() { testMapParity(demo); }
+    void sceneParity() { QVERIFY_THROWS_NO_EXCEPTION(testSceneParity(demo,catalog)); }
+    void mapParity() { QVERIFY_THROWS_NO_EXCEPTION(testMapParity(demo)); }
     void canvasParity() {
         auto project=demo;
         moon::Scene scene;
         scene.rebuild(project,catalog);
         testCanvasParity(project,scene);
     }
-    void recognition() { testRegistration(demo,catalog); }
-    void limbSeed() { testLimbSeed(demo,catalog); }
-    void maps() { testMaps(demo); }
-    void scene() { testScene(demo,catalog); }
+    void recognition() { QVERIFY_THROWS_NO_EXCEPTION(testRegistration(demo,catalog)); }
+    void limbSeed() { QVERIFY_THROWS_NO_EXCEPTION(testLimbSeed(demo,catalog)); }
+    void maps() { QVERIFY_THROWS_NO_EXCEPTION(testMaps(demo)); }
+    void scene() { QVERIFY_THROWS_NO_EXCEPTION(testScene(demo,catalog)); }
     void canvas() {
         moon::Project copy=demo;
         moon::Scene scene;
@@ -129,8 +124,8 @@ private slots:
         canvas.fit();
         QVERIFY(canvas.scale()>1.);
     }
-    void update() { testCatalogUpdate(catalog); }
-    void reference() { testReference(demo,catalog); }
+    void update() { QVERIFY_THROWS_NO_EXCEPTION(testCatalogUpdate(catalog)); }
+    void reference() { QVERIFY_THROWS_NO_EXCEPTION(testReference(demo,catalog)); }
     void referencePanel() { testReferencePanel(); }
     void openDialog() {
         // Exercise the same Qt picker on both platforms without driving a system sheet.
