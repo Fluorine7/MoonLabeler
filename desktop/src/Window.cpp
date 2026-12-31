@@ -192,6 +192,21 @@ QComboBox *Window::selector(const QList<QPair<QString,QVariant>> &options,
 }
 
 Window::Window(QWidget *parent) : QMainWindow(parent) {
+    // Some Windows installations and headless Qt builds have no Chinese UI font.
+    // Keep the fallback local to widgets, separate from document and export fonts.
+    static const auto fallback=[]{
+        const QFontMetrics metrics(QApplication::font());
+        if (metrics.inFont(u'显') && metrics.inFont(u'顯') && metrics.inFont(u'蒙'))
+            return QStringList{};
+        const int id=QFontDatabase::addApplicationFont(resource("MoonLabelerUI-Regular.ttf"));
+        if (id<0) return QStringList{};
+        return QFontDatabase::applicationFontFamilies(id);
+    }();
+    if (!fallback.isEmpty()) {
+        auto interfaceFont=font();
+        interfaceFont.setFamilies(interfaceFont.families()+fallback);
+        setFont(interfaceFont);
+    }
     language = preferences::language();
     setLanguage(language);
     loadCachedCatalog(catalog);
@@ -300,7 +315,7 @@ void Window::setup() {
         QWidget#topBar QPushButton:focus { border-color:#7088a4; }
         QWidget#topBar QPushButton:disabled { color:#7d899a; }
         QWidget#topBar QPushButton#zoomIn, QWidget#topBar QPushButton#zoomOut {
-            padding:1px 6px; min-height:22px; font-size:17px;
+            padding:0 6px; min-height:24px; font-size:16px;
         }
         QPushButton#cancelTask { min-height:16px; padding:2px 8px; }
     )");

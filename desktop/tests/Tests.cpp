@@ -175,6 +175,10 @@ private slots:
         QCOMPARE(w.document().json,before);
     }
     void toolbar() {
+        const QRawFont fallback(moon::resource("MoonLabelerUI-Regular.ttf"),13);
+        QVERIFY(fallback.isValid());
+        for (QChar c:QStringLiteral("打开工程顯示標註蒙版适合窗口適合視窗1:1+−…"))
+            QVERIFY2(fallback.supportsCharacter(c),qPrintable(QString(c)));
         moon::Window w;
         // A hidden Cocoa window has a synthetic frame and cannot host the
         // system menu. Use the real content geometry in the native smoke test.
@@ -287,6 +291,8 @@ private slots:
                 for (auto *item : {labels,mask}) {
                     QVERIFY(item->isVisible() && top->rect().contains(box(item)));
                     QVERIFY(item->width()>=item->fontMetrics().horizontalAdvance(item->text())+20);
+                    for (QChar c:item->text())
+                        QVERIFY2(item->fontMetrics().inFont(c),qPrintable(item->text()));
                     QCOMPARE(top->childAt(box(item).center()),item);
                 }
             }

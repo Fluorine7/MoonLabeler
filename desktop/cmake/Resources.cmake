@@ -18,6 +18,8 @@ foreach(family Sans Serif)
         list(APPEND moon_data_files "${face}")
     endforeach()
 endforeach()
+# The UI fallback shares MoonLabelerSans-OFL.txt and is independent of SVG fonts.
+list(APPEND moon_data_files "${CMAKE_SOURCE_DIR}/desktop/fonts/MoonLabelerUI-Regular.ttf")
 function(moon_science name folder url digest)
     foreach(root "${resources}" "${CMAKE_SOURCE_DIR}/.cache/${folder}" "${deps}/data")
         if(EXISTS "${root}/${name}")

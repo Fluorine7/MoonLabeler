@@ -12,11 +12,11 @@ MoonLabeler Desktop is distributed under GPL-3.0-or-later. See LICENSE, ACKNOWLE
 - OpenCC character, phrase and Taiwan variant dictionaries are covered by OpenCC.txt. Conversion is implemented in C++.
 - Windows builds include package notices under licenses. macOS builds include the libtiff license as TIFF.md.
 
-## Annotation fonts
+## Annotation and interface fonts
 
-The four MoonLabeler Sans and MoonLabeler Serif fonts are modified subsets distributed under the [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/). The full license and notices accompany the fonts and are also stored in the font metadata for embedded SVG use.
+The bundled fonts are modified subsets distributed under the [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/). The full license and notices accompany the fonts and are also stored in the font metadata.
 
-- MoonLabeler Sans derives from [Noto Sans SC](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/notosanssc). Copyright 2014–2021 Adobe, with Reserved Font Name “Source”. See MoonLabelerSans-OFL.txt.
+- MoonLabeler Sans and MoonLabeler UI derive from [Noto Sans SC](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/notosanssc). Copyright 2014–2021 Adobe, with Reserved Font Name “Source”. See MoonLabelerSans-OFL.txt.
 - MoonLabeler Serif derives from [Noto Serif SC](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/notoserifsc). The distributed license credits Google Inc., copyright 2012. The source font also credits Adobe, copyright 2017–2024. See MoonLabelerSerif-OFL.txt.
 
-The subsets have new family names, fixed regular and bold weights, and composite glyphs for eight accented Latin letters and the replacement character. The application can embed these subsets in exported SVG files. It does not copy system fonts into exports.
+The annotation fonts have new family names, fixed regular and bold weights, and composite glyphs for eight accented Latin letters and the replacement character. Only the four annotation fonts can be embedded in exported SVG files. MoonLabeler UI is a regular-weight fallback for interface text.

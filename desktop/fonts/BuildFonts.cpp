@@ -35,6 +35,31 @@ QSet<char32_t> requiredCharacters() {
     return chars;
 }
 
+QSet<char32_t> uiCharacters() {
+    // The search and control-point lists also display names from the catalog.
+    auto chars=requiredCharacters();
+    for (auto c : QStringLiteral("↑↓→…「」“”。，、：；（）？")) chars.insert(c.unicode());
+    moon::setLanguage("zh_TW");
+    const QRegularExpression han(QStringLiteral("\\p{Han}+"));
+    auto scan=[&](const QString &path) {
+        const auto text=QString::fromUtf8(moon::readFile(path));
+        auto matches=han.globalMatch(text);
+        while (matches.hasNext()) {
+            const auto run=matches.next().captured();
+            for (auto c : (run+moon::traditional(run)+moon::ui(run)).toUcs4()) chars.insert(c);
+        }
+    };
+    for (auto root : {"desktop/src","swift/Native"}) {
+        const QDir directory(root);
+        const auto files=directory.entryList({"*.cpp","*.mm","*.h","*.hpp","*.inl"},QDir::Files);
+        if (files.isEmpty()) moon::fail("Run --ui-only from the repository root.");
+        for (const auto &file : files) scan(directory.filePath(file));
+    }
+    for (auto name : {"ui_zh_TW.json","ui_en.json"}) scan(moon::resource(name));
+    for (auto file : {"ACKNOWLEDGEMENTS.md","desktop/THIRD_PARTY_NOTICES.md","swift/DATA_SOURCES.md"}) scan(file);
+    return chars;
+}
+
 // A Windows Unicode format 4 character map, shared with platform 0. Use
 // delta-only segments, including the mandatory terminal segment.
 Bytes characterMap(Cmap glyphs) {
@@ -69,7 +94,8 @@ Bytes names(const QString &family,bool bold,const QString &license) {
         (family.endsWith("Serif") ? "\n(c) 2017-2024 Adobe (http://www.adobe.com/)." : "");
     QMap<int,QString> ids{{0,copyright}, {1,family}, {2,style}, {3,"1.000;MLBL;"+ps},
                           {4,family+" "+style}, {5,"Version 1.000"}, {6,ps},
-                          {10,"MoonLabeler annotation subset of Noto "+family.section(' ',1)+" SC."},
+                          {10,family=="MoonLabeler UI" ? "MoonLabeler interface subset of Noto Sans SC."
+                                                       : "MoonLabeler annotation subset of Noto "+family.section(' ',1)+" SC."},
                           {13,license}, {14,"https://openfontlicense.org/"}, {16,family}, {17,style}};
     Bytes header, strings;
     words(header,{0,int(ids.size()),6+12*int(ids.size())});
@@ -137,8 +163,9 @@ void completeLatin(Tables &t,Cmap &map) {
 void writeFace(const QString &family,bool bold,const QSet<char32_t> &required,
                const QDir &input,const QDir &output) {
     const auto stem="MoonLabeler"+family;
-    const auto license=QString::fromUtf8(moon::readFile(output.filePath(stem+"-OFL.txt")));
-    const auto bytes=moon::readFile(input.filePath(family+".ttf"));
+    const auto source=family=="UI" ? QStringLiteral("Sans") : family;
+    const auto license=QString::fromUtf8(moon::readFile(output.filePath("MoonLabeler"+source+"-OFL.txt")));
+    const auto bytes=moon::readFile(input.filePath(source+".ttf"));
     auto *blob=hb_blob_create(bytes.data(),bytes.size(),HB_MEMORY_MODE_READONLY,nullptr,nullptr);
     auto *face=hb_face_create(blob,0);
     auto *options=hb_subset_input_create_or_fail();
@@ -203,7 +230,11 @@ void writeFace(const QString &family,bool bold,const QSet<char32_t> &required,
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     try {
-        if (argc!=3) moon::fail("Usage: BuildFonts input-directory output-directory");
+        if (argc==4 && app.arguments()[1]=="--ui-only") {
+            writeFace("UI",false,uiCharacters(),app.arguments()[2],app.arguments()[3]);
+            return 0;
+        }
+        if (argc!=3) moon::fail("Usage: BuildFonts [--ui-only] input-directory output-directory");
         const auto chars=requiredCharacters();
         qInfo()<<chars.size()<<"required code points";
         for (auto family:{"Sans","Serif"})
