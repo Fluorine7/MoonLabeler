@@ -31,7 +31,9 @@ inline void testProjectPhotoReaders() {
                 QVERIFY_THROWS_EXCEPTION(std::runtime_error, readPhoto(path));
                 continue;
             }
-            const auto photo = readPhoto(path);
+            QImage photo;
+            try { photo=readPhoto(path); }
+            catch (const std::exception &e) { QFAIL(qPrintable(path+"\n"+QString::fromUtf8(e.what()))); }
             QCOMPARE(photo.format(),QImage::Format_RGBA8888);
             QCOMPARE(photo.size(),QSize(item["width"].toInt(),item["height"].toInt()));
             QVERIFY2(difference(photo,item["rgb"].toArray()) <= 1, qPrintable(path));
@@ -42,7 +44,9 @@ inline void testProjectPhotoReaders() {
     const auto fits=fixtures.filePath("image-fits-leading-rgb.fits");
     const auto local=folder.filePath("月面 [红绿蓝].fits");
     QVERIFY(QFile::copy(fits,local));
-    QCOMPARE(readPhoto(local),readPhoto(fits));
+    QImage decoded;
+    QVERIFY_THROWS_NO_EXCEPTION(decoded=readPhoto(local));
+    QCOMPARE(decoded,readPhoto(fits));
     QCOMPARE(difference(readPhoto(fixtures.filePath("decoder-oracle.jpg")),oracle("decoder-oracle").array()),0);
     // Actual near-halfway colors from two phone photos. Keep the camera
     // samples for recognition and round only the sRGB display image.
@@ -67,7 +71,9 @@ inline void testProjectPhotoReaders() {
     for (auto value : colors) {
         const auto item = value.toObject();
         const auto path = fixtures.filePath(item["file"].toString());
-        const auto photo = Project::photo(path);
+        Project photo;
+        try { photo=Project::photo(path); }
+        catch (const std::exception &e) { QFAIL(qPrintable(path+"\n"+QString::fromUtf8(e.what()))); }
         QCOMPARE(photo.image.size(),QSize(item["width"].toInt(),item["height"].toInt()));
         QCOMPARE(photo.image.colorSpace(),QColorSpace(QColorSpace::SRgb));
         QVERIFY2(difference(photo.pixels(),item["rawPixels"].toArray()) <= item["rawTolerance"].toInt(), qPrintable(path));
@@ -182,5 +188,4 @@ inline void testProject(const moon::Project &demo) {
     QVERIFY_THROWS_EXCEPTION(MissingPhoto,Project::load(path));
     QVERIFY_THROWS_EXCEPTION(std::runtime_error,Project::load(path,demo.imagePath));
     QCOMPARE(Project::load(path,moved).imagePath,moved);
-    testProjectPhotoReaders();
 }

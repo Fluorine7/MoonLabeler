@@ -25,6 +25,7 @@
 #include "MapParity.inl"
 #include "CanvasParity.inl"
 #include <QSslSocket>
+#include <cstdio>
 
 static void preview(QWidget &window,const QString &name) {
     const auto folder=qEnvironmentVariable("MOON_TEST_PREVIEWS");
@@ -37,6 +38,10 @@ class MoonTests : public QObject {
     Q_OBJECT
     moon::Catalog catalog;
     moon::Project demo;
+public:
+    // CTest redirects stdout. Preserve Qt's named failure and exception text
+    // even if the Windows crash handler terminates the process immediately.
+    static void initMain() { std::setvbuf(stdout,nullptr,_IONBF,0); }
 private slots:
     void initTestCase() {
         moon::configureRegistrationThreads();
@@ -55,8 +60,9 @@ private slots:
         QVERIFY(catalog.find("1296"));
         QCOMPARE(moon::traditional("月球与地球"),QString("月球與地球"));
     }
-    void preferences() { testPreferences(); }
-    void project() { testProject(demo); }
+    void preferences() { QVERIFY_THROWS_NO_EXCEPTION(testPreferences()); }
+    void project() { QVERIFY_THROWS_NO_EXCEPTION(testProject(demo)); }
+    void photoReaders() { QVERIFY_THROWS_NO_EXCEPTION(testProjectPhotoReaders()); }
     void layerOpacity() {
         QCOMPARE(moon::pixels::alpha(.35),89);
         QCOMPARE(moon::pixels::alpha(.65),166);
@@ -68,7 +74,7 @@ private slots:
             QCOMPARE(moon::pixels::multiply(before,a),qRgba(scale(x),scale(255-x),scale((x*17)%256),a));
         }
     }
-    void pngBands() { testPngBands(); }
+    void pngBands() { QVERIFY_THROWS_NO_EXCEPTION(testPngBands()); }
     void recognitionWorkflow() { testRecognitionWorkflow(demo,catalog); }
     void documentInteraction() { testDocumentInteraction(demo); }
     void annotationInteraction() { testAnnotationInteraction(demo); }
