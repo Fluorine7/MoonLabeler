@@ -279,7 +279,7 @@ private slots:
     void toolbar() {
         const QRawFont fallback(moon::resource("MoonLabelerUI-Regular.ttf"),13);
         QVERIFY(fallback.isValid());
-        for (QChar c:QStringLiteral("打开工程顯示標註蒙版适合窗口適合視窗1:1+−…"))
+        for (QChar c:QStringLiteral("打开工程顯示標註蒙版适合窗口適合視窗記憶體滑桿1:1+−…"))
             QVERIFY2(fallback.supportsCharacter(c),qPrintable(QString(c)));
         moon::Window w;
         // A hidden Cocoa window has a synthetic frame and cannot host the
