@@ -113,7 +113,7 @@ QWidget *Window::referencePanel() {
     observing->setContentsMargins(0,0,0,0);
     observing->addWidget(note(ui("无需打开照片即可生成并保存地形模拟图和参考工程。",
                                  "Render and save a simulated image and project without opening a photo.")));
-    simulationTime=new CaptureTime("terrainUtc",ui("模拟日期","Date"));
+    simulationTime=new CaptureTime("terrainUtc",ui("模拟日期","Date"),language);
     observing->addWidget(simulationTime);
     auto *utc=simulationTime->utc;
     auto *location = panelCheckBox(ui("使用观测地点","Use observer location"));
@@ -530,9 +530,7 @@ void Window::saveReferenceFiles() {
         const auto question = ui("以下文件已存在，是否覆盖？","Replace the existing files?");
         QStringList names;
         for (const auto &file : {png, sidecar}) if (file.exists()) names.append(file.fileName());
-        if (QMessageBox::question(this, "MoonLabeler", question + "\n" + names.join('\n'),
-                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
-            return;
+        if (!confirmReplace(this, "MoonLabeler", question, names.join('\n'))) return;
     }
     const auto message = ui("已保存","Saved") + "  " + png.fileName() + "  ·  " + sidecar.fileName();
     const QString names = language == "zh_TW" ? "双语（繁体）" : "双语";

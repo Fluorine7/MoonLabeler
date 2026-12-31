@@ -99,6 +99,7 @@ QVBoxLayout *section(QVBoxLayout *layout,const QString &title,bool expanded, QTo
 
 QWidget *page(QVBoxLayout *&content, QWidget *header) {
     auto *wrapper = new QWidget;
+    wrapper->setObjectName("panelPage");
     auto *outer = new QVBoxLayout(wrapper);
     outer->setContentsMargins(0,0,0,0);
     if (header) outer->addWidget(header);
@@ -230,24 +231,33 @@ void Window::setup() {
     readers.clear();
     documentActions.clear();
     setStyleSheet(R"(
-        QMainWindow, QWidget#shell, QMenuBar, QMenu { background:#171c23; color:#edf0f4; }
+        QMainWindow, QWidget#shell, QMenuBar, QMenu, QDialog { background:#171c23; color:#edf0f4; }
         QWidget { font-size:13px; color:#e2e7ed; }
+        QFileDialog QAbstractItemView { background:#151b22; alternate-background-color:#1d242d;
+            selection-background-color:#394c61; selection-color:white; }
+        QFileDialog QHeaderView::section { background:#2a323d; padding:4px; border:none; }
+        QMenu { border:1px solid #414b58; padding:3px; }
         QMenu::item { padding:6px 23px; }
-        QMenu::item:selected, QMenuBar::item:selected { background:#424f60; }
+        QMenu::item:enabled:selected, QMenuBar::item:enabled:selected { background:#424f60; color:white; }
+        QMenu::item:disabled, QMenuBar::item:disabled { color:#8592a3; }
+        QMenu::separator { height:1px; margin:3px 5px; background:#374251; }
         QWidget#topBar { background:#1c222a; border-bottom:1px solid #303945; }
         QWidget#toolbarDivider { background:#374251; }
         QWidget#bottomBar { background:#171c23; border-top:1px solid #303945; }
         QLabel#zoom { color:#9badc0; font-size:12px; }
         QLabel#note, QLabel#status { color:#aebaca; font-size:12px; }
         QLabel#count { color:#efc589; font-size:12px; font-weight:500; }
-        QPushButton, QToolButton, QComboBox, QAbstractSpinBox, QLineEdit {
+        QPushButton, QToolButton#terrainSizePresets, QComboBox, QAbstractSpinBox, QLineEdit {
             background:#2a323d; border:1px solid #414b58; border-radius:6px; padding:6px 9px;
             min-height:17px; selection-background-color:#4b607a; selection-color:white;
         }
-        QAbstractSpinBox, QLineEdit, QComboBox { background:#151b22; padding:5px 7px; }
+        QAbstractSpinBox, QLineEdit, QComboBox {
+            background:#151b22; padding:5px 7px; placeholder-text-color:#9badc0;
+        }
         QComboBox::drop-down, QDateTimeEdit::drop-down {
             width:24px; border:none; background:transparent;
         }
+        QComboBox QFrame { background:#151b22; border:none; }
         QComboBox::down-arrow, QDateTimeEdit::down-arrow {
             image:url(:/ui/down.xpm); width:12px; height:8px;
         }
@@ -256,23 +266,38 @@ void Window::setup() {
         }
         QSpinBox::up-arrow,QDoubleSpinBox::up-arrow { image:url(:/ui/up.xpm); width:9px; height:6px; }
         QSpinBox::down-arrow,QDoubleSpinBox::down-arrow { image:url(:/ui/down.xpm); width:9px; height:6px; }
-        QPushButton:hover,QToolButton:hover,QComboBox:hover { background:#374252; border-color:#58667a; }
-        QPushButton:pressed,QPushButton:checked { background:#424e5d; border-color:#d1ad76; }
+        QPushButton:enabled:hover,QComboBox:enabled:hover { background:#374252; border-color:#58667a; }
+        QPushButton:enabled:pressed,QPushButton:enabled:checked { background:#424e5d; border-color:#d1ad76; }
         QPushButton#primary,QPushButton#recognize,QPushButton#apply {
             background:#e9bc73; color:#211e19; border-color:#f3cc8a; font-weight:600; padding:8px 12px;
         }
-        QPushButton#primary:hover,QPushButton#recognize:hover,QPushButton#apply:hover { background:#f4ce90; }
+        QPushButton#primary:enabled:hover,QPushButton#recognize:enabled:hover,QPushButton#apply:enabled:hover { background:#f4ce90; }
         QPushButton:disabled, QAbstractSpinBox:disabled, QLineEdit:disabled,QComboBox:disabled,
-        QPushButton#recognize:disabled,QPushButton#apply:disabled {
+        QPushButton#primary:disabled,QPushButton#recognize:disabled,QPushButton#apply:disabled,
+        QToolButton#terrainSizePresets:disabled {
             color:#818b98; background:#232a33; border-color:#313946;
         }
         QPushButton:focus,QLineEdit:focus,QAbstractSpinBox:focus,QComboBox:focus { border-color:#d4b27a; }
-        QToolButton { background:transparent; border:none; border-top:1px solid #333c48;
-                      border-radius:0; text-align:left; font-weight:600; padding:9px 0 4px 0; }
+        QMessageBox QPushButton { min-width:54px; }
+        QMessageBox QPushButton:default { background:#e9bc73; color:#211e19; border-color:#f3cc8a; font-weight:600; }
+        QMessageBox QPushButton:default:hover { background:#f4ce90; }
+        QMessageBox QPushButton:default:pressed { background:#d4a865; }
+        QToolButton[panelSection="true"] { background:transparent; border:none; border-top:1px solid #333c48;
+            border-radius:0; text-align:left; font-weight:600; padding:9px 0 4px 0; }
+        QToolButton#terrainSizePresets { padding:5px 22px 5px 8px; }
+        QToolButton#terrainSizePresets::menu-indicator {
+            image:url(:/ui/down.xpm); subcontrol-origin:padding; subcontrol-position:right center;
+            right:6px; width:10px; height:7px;
+        }
+        QToolButton[panelSection="true"]:enabled:hover,QToolButton#terrainSizePresets:enabled:hover {
+            background:#374252; border-color:#58667a;
+        }
+        QTabWidget,QTabBar,QWidget#panelPage { background:#171c23; }
         QTabWidget::pane { border:none; border-left:1px solid #303945; background:#1d242d; }
         QTabBar::tab { background:#171c23; padding:12px 20px; border-bottom:2px solid #323a45; color:#aebaca; }
         QTabBar::tab:selected { color:#f0c583; border-bottom:2px solid #e9bc73; }
-        QTabBar::tab:hover { color:#fff; }
+        QTabBar::tab:enabled:hover { color:#fff; }
+        QTabBar::tab:disabled { color:#7d899a; border-color:#323a45; }
         QScrollArea, QScrollArea > QWidget > QWidget { background:#1d242d; }
         QCheckBox { spacing:7px; padding:3px 0; }
         QCheckBox:disabled { color:#8b97a6; }
@@ -297,13 +322,19 @@ void Window::setup() {
             height:0; width:0; border:none; background:transparent; image:none;
         }
         QScrollBar::add-page,QScrollBar::sub-page,QAbstractScrollArea::corner { background:transparent; }
-        QListWidget,QComboBox QAbstractItemView { background:#151b22; border:1px solid #35404f;
-            border-radius:5px; outline:none; padding:3px; }
-        QListWidget::item,QComboBox QAbstractItemView::item { padding:5px; }
-        QListWidget::item:selected,QComboBox QAbstractItemView::item:selected { background:#394c61; }
+        QListWidget,QComboBox QAbstractItemView,QAbstractItemView#featureSuggestions {
+            background:#151b22; border:1px solid #35404f; border-radius:5px; outline:none; padding:3px;
+            selection-background-color:#394c61; selection-color:white;
+        }
+        QListWidget::item,QComboBox QAbstractItemView::item,QAbstractItemView#featureSuggestions::item { padding:5px; }
+        QListWidget::item:selected,QComboBox QAbstractItemView::item:selected,
+        QAbstractItemView#featureSuggestions::item:selected { background:#394c61; color:white; }
+        QListWidget::item:disabled { color:#8b97a6; }
         QSlider::groove:horizontal { height:4px; background:#434d58; border-radius:2px; }
         QSlider::sub-page:horizontal { background:#caa264; border-radius:2px; }
         QSlider::handle:horizontal { background:#efc589; width:13px; margin:-5px 0; border-radius:6px; }
+        QSlider::sub-page:horizontal:disabled { background:#566271; }
+        QSlider::handle:horizontal:disabled { background:#8492a3; }
         QSplitter::handle { background:#323b46; }
         QToolTip { background:#222b37; color:#ffffff; border:1px solid #455161; padding:4px; }
         QWidget#topBar QPushButton {
@@ -550,8 +581,11 @@ void Window::inform(const QString &text) {
 
 void Window::showError(const QString &text) {
     inform(text);
-    if (isVisible()) QMessageBox::warning(this,"MoonLabeler",text);
-    else qWarning().noquote() << text;
+    if (!isVisible()) { qWarning().noquote() << text; return; }
+    QMessageBox prompt(QMessageBox::Warning,"MoonLabeler",text,QMessageBox::Ok,this);
+    prompt.setTextFormat(Qt::PlainText);
+    prompt.button(QMessageBox::Ok)->setText(ui("确定","OK"));
+    prompt.exec();
 }
 
 void Window::guard(std::function<void()> action) {
@@ -562,7 +596,7 @@ void Window::guard(std::function<void()> action) {
 bool Window::confirmClose() {
     commitEditor();
     if (project.json==saved) return true;
-    QMessageBox prompt(QMessageBox::Question,"MoonLabeler",ui("是否保存当前工程的修改？","Save changes to this project?"),
+    QMessageBox prompt(QMessageBox::NoIcon,"MoonLabeler",ui("是否保存当前工程的修改？","Save changes to this project?"),
                        QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,this);
     prompt.setDefaultButton(QMessageBox::Save);
     prompt.button(QMessageBox::Save)->setText(ui("保存","Save"));
@@ -715,6 +749,16 @@ void Window::loadInteractive(const QString &path,const QString &replacement) {
         },true);
 }
 
+bool confirmReplace(QWidget *owner,const QString &title,const QString &question,const QString &files) {
+    QMessageBox prompt(QMessageBox::Warning,title,question,QMessageBox::Yes|QMessageBox::Cancel,owner);
+    prompt.setTextFormat(Qt::PlainText);
+    prompt.setInformativeText(files);
+    prompt.setDefaultButton(QMessageBox::Cancel);
+    prompt.button(QMessageBox::Yes)->setText(ui("替换","Replace"));
+    prompt.button(QMessageBox::Cancel)->setText(ui("取消","Cancel"));
+    return prompt.exec()==QMessageBox::Yes;
+}
+
 static QString saveFileName(QWidget *owner,const QString &title,const QString &suggested,
                             const QString &filter,const QString &suffix) {
     QFileDialog dialog(owner,title,suggested,filter);
@@ -725,14 +769,8 @@ static QString saveFileName(QWidget *owner,const QString &title,const QString &s
     if (path.isEmpty() || path.endsWith("."+suffix,Qt::CaseInsensitive)) return path;
     // A different extension may have bypassed the dialog's overwrite check.
     const auto output=path+"."+suffix;
-    if (QFileInfo::exists(output)) {
-        QMessageBox prompt(QMessageBox::Question,title,ui("文件已存在，是否替换？","Replace existing file?")+"\n"+output,
-                           QMessageBox::Yes|QMessageBox::No,owner);
-        prompt.setDefaultButton(QMessageBox::No);
-        prompt.button(QMessageBox::Yes)->setText(ui("替换","Replace"));
-        prompt.button(QMessageBox::No)->setText(ui("取消","Cancel"));
-        if (prompt.exec()!=QMessageBox::Yes) return {};
-    }
+    if (QFileInfo::exists(output) &&
+        !confirmReplace(owner,title,ui("文件已存在，是否替换？","Replace existing file?"),output)) return {};
     return output;
 }
 

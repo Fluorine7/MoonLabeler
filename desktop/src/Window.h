@@ -180,6 +180,8 @@ private:
                         std::function<QVariant()> read, std::function<void(QVariant)> write);
 };
 
+bool confirmReplace(QWidget *owner,const QString &title,const QString &question,const QString &files);
+
 // Shared panel layout. Controls are owned by the containing widget.
 QCheckBox *panelCheckBox(const QString &text);
 QWidget *row(std::initializer_list<QWidget *> items);

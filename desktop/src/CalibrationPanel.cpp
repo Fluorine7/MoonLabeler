@@ -264,6 +264,11 @@ QComboBox *Window::finder() {
     results->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
     results->setMaxVisibleItems(10);
     box->setCompleter(results);
+    // QCompleter owns a top-level list outside the window's style and font tree.
+    auto *suggestions=results->popup();
+    suggestions->setObjectName("featureSuggestions");
+    suggestions->setFont(font());
+    suggestions->setStyleSheet(styleSheet());
     connect(box->lineEdit(),&QLineEdit::textEdited,this,[this,box,results](QString text){
         const auto found=calibration->names.lookup(catalog,text,box==calibration->candidateSearch);
         // Publish the replacement suggestions together. Otherwise QComboBox
@@ -345,7 +350,7 @@ QWidget *Window::calibrationPanel() {
         panel->detected=calibration->detected;
     }
     calibration=panel;
-    photoTime=new CaptureTime("utc",ui("拍摄日期","Date"));
+    photoTime=new CaptureTime("utc",ui("拍摄日期","Date"),language);
     layout->addWidget(photoTime);
     auto *utc=photoTime->utc;
     onSync([this,utc]{

@@ -42,9 +42,11 @@ bool sameSetting(const QString &key, const QJsonValue &stored, const QJsonValue 
 }
 
 QColor chooseColor(QWidget *parent,const QString &title,const QColor &initial) {
-    QColorDialog dialog(initial,parent);
-    // Native pickers follow the OS language. Packages use the app translator.
+    QColorDialog dialog(parent);
+    // Switching from the native picker can recreate the controls on macOS.
+    // Set the project colour after selecting the translatable Qt picker.
     dialog.setOption(QColorDialog::DontUseNativeDialog);
+    dialog.setCurrentColor(initial);
     dialog.setObjectName("annotationColorDialog");
     dialog.setWindowTitle(title);
     const QHash<QString,QString> captions{

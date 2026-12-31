@@ -8,6 +8,7 @@
 #include <QImageReader>
 #include <QMessageBox>
 #include <QSslSocket>
+#include <QStyleHints>
 #include <QTimer>
 #include <QWindow>
 
@@ -15,6 +16,8 @@ using namespace moon;
 int main(int argc,char **argv) {
     configureRegistrationThreads();
     QApplication app(argc,argv);
+    // Keep native window chrome in the same appearance as the dark editor.
+    app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     app.setOrganizationName("Fluorine");
     app.setApplicationName("MoonLabelerDesktop");
     app.setApplicationDisplayName("MoonLabeler");

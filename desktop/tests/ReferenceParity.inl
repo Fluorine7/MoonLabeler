@@ -111,7 +111,12 @@ inline void testReferenceParity(const moon::Project &demo, const moon::Catalog &
     region->lineEdit()->setFocus();
     region->lineEdit()->selectAll();
     QTest::keyClicks(region->lineEdit(),"Copernicus");
-    region->completer()->popup()->hide();
+    auto *suggestions=region->completer()->popup();
+    const auto palette=suggestions->palette();
+    QVERIFY(qGray(palette.base().color().rgb())<70);
+    QVERIFY(qGray(palette.text().color().rgb())>180);
+    QVERIFY(qGray(palette.highlightedText().color().rgb())-qGray(palette.highlight().color().rgb())>100);
+    suggestions->hide();
     width->setValue(301.25);
     QVERIFY(region->currentText().contains("Copernicus"));
     QCOMPARE(region->itemData(0).toString(),QString("1296"));

@@ -165,15 +165,20 @@ inline void testAnnotationInteraction(const moon::Project &demo) {
     auto *cancel=button("cancelTask");
     QVERIFY(color && apply && cancel);
     bool localized=false;
+    const QColor expectedColor(color->text());
+    QColor initialColor;
     QTimer::singleShot(0,&window,[&]{
         if (auto *dialog=window.findChild<QColorDialog *>("annotationColorDialog")) {
             localized=dialog->testOption(QColorDialog::DontUseNativeDialog);
+            initialColor=dialog->currentColor();
             dialog->setCurrentColor(QColor("#bc23ac"));
             dialog->accept();
         } else if (auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget())) dialog->reject();
     });
     color->click();
     QVERIFY(localized);
+    QVERIFY(expectedColor.isValid());
+    QCOMPARE(initialColor,expectedColor);
     QCOMPARE(color->text(),QString("#bc23ac"));
     const auto before=style();
     apply->click();

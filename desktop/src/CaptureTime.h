@@ -258,7 +258,7 @@ class CaptureTime final : public QWidget {
 
 public:
     QDateTimeEdit *utc;
-    CaptureTime(const QString &prefix,const QString &caption) {
+    CaptureTime(const QString &prefix,const QString &caption,const QString &language) {
         utc=new QDateTimeEdit(this);
         utc->setObjectName(prefix);
         utc->setTimeZone(QTimeZone::UTC);
@@ -318,13 +318,32 @@ public:
         auto *popup=new QMenu(choose);
         auto *calendar=new QCalendarWidget;
         calendar->setObjectName(prefix+"Calendar");
+        calendar->setLocale(QLocale(language));
         calendar->setDateRange(utc->minimumDate(),utc->maximumDate());
         calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+        QTextCharFormat weekend;
+        weekend.setForeground(QColor("#f7af96"));
+        calendar->setWeekdayTextFormat(Qt::Saturday,weekend);
+        calendar->setWeekdayTextFormat(Qt::Sunday,weekend);
+        const QPixmap arrow(":/ui/down.xpm");
+        for (const auto &name:{"qt_calendar_prevmonth","qt_calendar_nextmonth"}) {
+            if (auto *button=calendar->findChild<QToolButton *>(name)) {
+                const bool previous=button->objectName()=="qt_calendar_prevmonth";
+                button->setIcon(QIcon(arrow.transformed(QTransform().rotate(previous ? 90 : -90))));
+            }
+        }
         calendar->setStyleSheet(R"(
             QCalendarWidget #qt_calendar_navigationbar { background:#232d39; }
-            QCalendarWidget QToolButton { padding:5px; border:none; color:#edf0f4; }
+            QCalendarWidget QToolButton { background:transparent; padding:5px; border:none; color:#edf0f4; }
+            QCalendarWidget QToolButton:enabled:hover { background:#374252; }
+            QCalendarWidget QToolButton#qt_calendar_monthbutton { padding-right:20px; }
+            QCalendarWidget QToolButton::menu-indicator {
+                image:url(:/ui/down.xpm); subcontrol-origin:padding; subcontrol-position:right center;
+                right:5px; width:10px; height:7px;
+            }
             QCalendarWidget QAbstractItemView { background:#151b22; alternate-background-color:#232d39;
                 color:#edf0f4; selection-background-color:#e9bc73; selection-color:#211e19; }
+            QCalendarWidget QAbstractItemView:disabled { color:#8393a7; }
         )");
         auto *action=new QWidgetAction(popup);
         action->setDefaultWidget(calendar);

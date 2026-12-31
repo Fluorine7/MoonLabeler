@@ -33,6 +33,18 @@ static void preview(QWidget &window,const QString &name) {
     QVERIFY(window.grab().save(QDir(folder).filePath(name+".png")));
 }
 
+// Include the surface behind transparent labels in the contrast check.
+static void checkLightOnDark(const QImage &text) {
+    QVERIFY(!text.isNull());
+    int dark=255,light=0;
+    for (int y=0;y<text.height();++y) for (int x=0;x<text.width();++x) {
+        const int value=qGray(text.pixel(x,y));
+        dark=std::min(dark,value);
+        light=std::max(light,value);
+    }
+    QVERIFY2(dark<70 && light>180,qPrintable(QString("Text brightness range %1–%2").arg(dark).arg(light)));
+}
+
 class MoonTests : public QObject {
     Q_OBJECT
     moon::Catalog catalog;
@@ -72,6 +84,64 @@ private slots:
     void pngBands() { QVERIFY_THROWS_NO_EXCEPTION(testPngBands()); }
     void recognitionWorkflow() { testRecognitionWorkflow(demo,catalog); }
     void documentInteraction() { testDocumentInteraction(demo); }
+    void savePrompt() {
+        moon::Window w;
+        QVERIFY(w.open(demo.filePath));
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto *level=w.findChild<QSlider *>("map_light_threshold");
+        QVERIFY(level);
+        level->setValue(255);
+        QVERIFY(w.isWindowModified());
+        const auto changed=w.document().json;
+        QImage message;
+        bool saveDefault=false,escaped=false;
+        QTimer::singleShot(0,&w,[&] {
+            auto *box=w.findChild<QMessageBox *>();
+            if (!box) return;
+            saveDefault=box->defaultButton() && box->defaultButton()==box->button(QMessageBox::Save);
+            preview(*box,"save-prompt");
+            // Grab the text through the dialog so the pixels include its actual background.
+            for (auto *label:box->findChildren<QLabel *>()) {
+                if (label->text()!=box->text()) continue;
+                message=box->grab(QRect(label->mapTo(box,QPoint()),label->size())).toImage();
+                break;
+            }
+            // macOS finishes the escape button's click animation asynchronously.
+            connect(box,&QMessageBox::buttonClicked,box,[&,box](QAbstractButton *button) {
+                escaped=button==box->button(QMessageBox::Cancel);
+            });
+            QTimer::singleShot(2000,box,&QDialog::reject);
+            QTest::keyClick(box,Qt::Key_Escape);
+        });
+        QVERIFY(!w.close());
+        QVERIFY(w.isVisible() && w.isWindowModified());
+        QCOMPARE(w.document().json,changed);
+        QVERIFY(saveDefault);
+        QVERIFY(escaped);
+        checkLightOnDark(message);
+    }
+    void panelAppearance() {
+        moon::Window w;
+        w.resize(925,650);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto *tabs=w.findChild<QTabWidget *>("panels");
+        auto *render=w.findChild<QPushButton *>("primary");
+        QVERIFY(tabs && render && render->isEnabled());
+        tabs->setEnabled(false);
+        const auto disabled=render->grab().toImage();
+        QVERIFY(!disabled.isNull());
+        QVERIFY(qGray(disabled.pixel(8,disabled.height()/2))<90);
+        tabs->setEnabled(true);
+        QVERIFY(w.open(demo.filePath));
+        tabs->setCurrentIndex(1);
+        QApplication::processEvents();
+        auto *follow=tabs->findChild<QCheckBox *>("follow_feature_paths");
+        QVERIFY(follow && follow->isVisible() && follow->width()>24);
+        const QRect caption(follow->mapTo(tabs,QPoint()),follow->size());
+        checkLightOnDark(tabs->grab(caption.adjusted(24,0,0,0)).toImage());
+    }
     void annotationInteraction() { testAnnotationInteraction(demo); }
     void layerDrags() { testLayerDrags(demo); }
     void calibrationInteraction() { testCalibrationInteraction(demo); }
@@ -231,6 +301,11 @@ private slots:
             auto *top=w.centralWidget()->findChild<QWidget *>("topBar");
             QVERIFY(top);
             QCOMPARE(language_actions::checked(w),code);
+            for (auto name:{"utcCalendar","terrainUtcCalendar"}) {
+                auto *calendar=w.centralWidget()->findChild<QCalendarWidget *>(name);
+                QVERIFY(calendar);
+                QCOMPARE(calendar->locale().name(),QLocale(code).name());
+            }
             for (const auto *name : {"openExample","computeSettings","language","help","credits","toolbarOverflow"})
                 QVERIFY2(!top->findChild<QWidget *>(name),name);
             auto *labels=top->findChild<QCheckBox *>("showLabels");
