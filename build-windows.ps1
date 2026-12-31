@@ -17,6 +17,12 @@ if (-not $VcpkgRoot) {
 if (-not $VcpkgRoot) { throw 'Set VCPKG_ROOT or specify -VcpkgRoot.' }
 $toolchain = Join-Path $VcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
 if (-not (Test-Path -LiteralPath $toolchain)) { throw "Missing vcpkg toolchain: $toolchain" }
+# The application and host tools only use Release. Preserve support for
+# vcpkg installations predating the dedicated dynamic Release triplet.
+$triplet = 'x64-windows'
+if (Test-Path -LiteralPath (Join-Path $VcpkgRoot 'triplets\x64-windows-release.cmake')) {
+    $triplet = 'x64-windows-release'
+}
 if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
     $vswhere = Join-Path "${env:ProgramFiles(x86)}" 'Microsoft Visual Studio\Installer\vswhere.exe'
     $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -36,7 +42,7 @@ function Invoke-MoonBuildStep([string]$Program, [string[]]$Arguments) {
 }
 Invoke-MoonBuildStep 'cmake' @(
     '-S', $root, '-B', $BuildDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
-    "-DCMAKE_TOOLCHAIN_FILE=$toolchain", '-DVCPKG_TARGET_TRIPLET=x64-windows',
+    "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DVCPKG_TARGET_TRIPLET=$triplet", "-DVCPKG_HOST_TRIPLET=$triplet",
     '-DCMAKE_POLICY_VERSION_MINIMUM=3.5', '-DBUILD_TESTING=ON'
 )
 Invoke-MoonBuildStep 'cmake' @('--build', $BuildDir)

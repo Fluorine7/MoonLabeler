@@ -42,7 +42,9 @@ template<int R>
 static void moonGaussTiles(const Mat &src, Mat &dst, const float *k, int first = 0)
 {
     if (!first) dst.create(src.size(), src.type());
-    const int pitch = 256;
+    // std::min binds by reference. Give the tile stride static storage so
+    // MSVC never captures it in the lambda used for the array and template.
+    static constexpr int pitch = 256;
     const int nx = (src.cols+pitch-1)/pitch;
     const int th = std::min(256, std::max(32, dst.rows*nx / (2*std::max(1,getNumThreads()))));
     const int ny = (dst.rows+th-1)/th;
