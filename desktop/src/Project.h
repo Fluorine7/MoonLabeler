@@ -73,6 +73,7 @@ struct Catalog {
     const Feature *find(const QString &id) const;
 };
 QString traditional(const QString &s);
+QString traditionalName(const QString &s);
 QString ui(const QString &s, const QString &english = {});
 void setLanguage(const QString &code);
 

@@ -2,6 +2,7 @@
 #include "Window.h"
 #include "CatalogUpdate.h"
 #include "LabelFonts.h"
+#include "Preferences.h"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -53,7 +54,10 @@ int main(int argc,char **argv) {
                 if (cli.isSet(name) && QFileInfo::exists(cli.value(name))) fail("Output already exists: " + cli.value(name));
             Catalog catalog;
             loadCachedCatalog(catalog);
-            Project p = input.endsWith(".moonlabel",Qt::CaseInsensitive) ? Project::load(input) : Project::photo(input);
+            const bool saved = input.endsWith(".moonlabel",Qt::CaseInsensitive);
+            Project p = saved ? Project::load(input) : Project::photo(input);
+            // Match the names the window chooses for a new photo.
+            if (!saved && preferences::language()=="zh_TW") p.setStyle("language","双语（繁体）");
             if (cli.isSet("utc")) {
                 const auto dt = QDateTime::fromString(cli.value("utc"),Qt::ISODate);
                 if (!dt.isValid() || dt.timeSpec()==Qt::LocalTime) fail("UTC must include a time zone, e.g. 2026-09-26T12:00:00Z.");

@@ -67,6 +67,37 @@ private slots:
         QVERIFY(catalog.find("1296"));
         QCOMPARE(moon::traditional("月球与地球"),QString("月球與地球"));
     }
+    void traditionalWording() {
+        const auto restore=qScopeGuard([]{ moon::setLanguage("zh_CN"); });
+        moon::setLanguage("zh_TW");
+        const std::pair<const char *,const char *> wording[]={
+            // OpenCC reads 空蒙 as a word and yields 清空濛版.
+            {"清空蒙版","清空遮罩"},
+            {"使用内置 LOLA","使用內建 LOLA"},
+            {"粘贴","貼上"},
+            {"剪切","剪下"},
+            {"内存不足。","記憶體不足。"},
+            {"无法打开链接","無法開啟連結"},
+            {"用键盘、加减按钮、滑块或下拉菜单修改参数。","用鍵盤、加減按鈕、滑桿或下拉選單修改參數。"},
+            {"可从“帮助”菜单在线更新 USGS 地名库","可從「說明」選單線上更新 USGS 地名庫"},
+            {"项目源码","專案原始碼"},
+            {"另存为","另存新檔"},
+            {"悬停查看误差","滑鼠停留檢視誤差"},
+            {"文件已存在，是否替换？","檔案已存在，是否取代？"},
+            {"单击选中后按退格键隐藏","點選後按退格鍵隱藏"},
+        };
+        for (const auto &[source,expected] : wording)
+            QCOMPARE(moon::ui(QString::fromUtf8(source)),QString::fromUtf8(expected));
+        // Transliterated names keep 里, while ordinary text still converts it.
+        moon::Feature f;
+        f.name="Sasserides";
+        f.chinese="萨瑟里德";
+        QCOMPARE(f.display("双语（繁体）"),QString("薩瑟里德 · Sasserides"));
+        QCOMPARE(f.display("双语"),QString("萨瑟里德 · Sasserides"));
+        for (const auto &feature : catalog.features)
+            QVERIFY2(!feature.display("繁体中文").contains(QChar(u'裡')),qPrintable(feature.name));
+        QCOMPARE(moon::traditional("照片里"),QString("照片裡"));
+    }
     void preferences() { QVERIFY_THROWS_NO_EXCEPTION(testPreferences()); }
     void project() { QVERIFY_THROWS_NO_EXCEPTION(testProject(demo)); }
     void photoReaders() { QVERIFY_THROWS_NO_EXCEPTION(testProjectPhotoReaders()); }
@@ -248,7 +279,7 @@ private slots:
     void toolbar() {
         const QRawFont fallback(moon::resource("MoonLabelerUI-Regular.ttf"),13);
         QVERIFY(fallback.isValid());
-        for (QChar c:QStringLiteral("打开工程顯示標註蒙版适合窗口適合視窗1:1+−…"))
+        for (QChar c:QStringLiteral("打开工程顯示標註蒙版适合窗口適合視窗記憶體滑桿1:1+−…"))
             QVERIFY2(fallback.supportsCharacter(c),qPrintable(QString(c)));
         moon::Window w;
         // A hidden Cocoa window has a synthetic frame and cannot host the

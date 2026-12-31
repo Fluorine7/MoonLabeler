@@ -79,6 +79,11 @@ QString traditional(const QString &s) {
     return result;
 }
 
+// Catalog names use 里 to transliterate, never for "inside" (裡).
+QString traditionalName(const QString &s) {
+    return traditional(s).replace(QChar(u'裡'),QChar(u'里'));
+}
+
 void setLanguage(const QString &code) { locale = code; }
 
 QString ui(const QString &s, const QString &english) {
@@ -105,7 +110,7 @@ QString ui(const QString &s, const QString &english) {
 
 QString Feature::display(const QString &language) const {
     if (language == "英文" || chinese.isEmpty()) return name;
-    const auto zh = language.contains("繁体") ? traditional(chinese) : chinese;
+    const auto zh = language.contains("繁体") ? traditionalName(chinese) : chinese;
     return language.startsWith("双语") ? zh + " · " + name : zh;
 }
 
