@@ -7,8 +7,10 @@ project(MoonLabelerDesktop VERSION 0.12.10 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
+    # ERFA is the C target. MSVC rejects its static arithmetic initializers
+    # under /fp:strict (C2099). Keep strict mode for all of our C++ code.
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANGUAGE:C,CXX>:/bigobj>
-                        $<$<COMPILE_LANGUAGE:C,CXX>:/fp:strict>)
+                        $<$<COMPILE_LANGUAGE:C>:/fp:precise> $<$<COMPILE_LANGUAGE:CXX>:/fp:strict>)
     add_compile_definitions(NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 else()
     # Fit and projection thresholds must see the same rounding on ARM and x64.
