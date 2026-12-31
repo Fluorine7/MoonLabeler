@@ -20,8 +20,13 @@ foreach(input IN LISTS moon_cv_inputs)
     endif()
 endforeach()
 if(moon_cv_rebuild)
+    set(moon_zlib_library "${ZLIB_LIBRARY_RELEASE}")
+    if(NOT moon_zlib_library)
+        set(moon_zlib_library "${ZLIB_LIBRARY}")
+    endif()
     execute_process(COMMAND "${CMAKE_COMMAND}" "-Ddeps=${deps}"
         "-Dmoon_msvc=${MSVC}"
+        "-Dmoon_zlib_include=${ZLIB_INCLUDE_DIR}" "-Dmoon_zlib_library=${moon_zlib_library}"
         "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}" -P "${CMAKE_CURRENT_LIST_DIR}/OpenCV.cmake"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" COMMAND_ERROR_IS_FATAL ANY)
 endif()

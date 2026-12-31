@@ -33,6 +33,11 @@ endif()
 if(moon_msvc)
     set(moon_fp /fp:strict)
     set(moon_cxx "/EHsc /GR ${moon_fp}")
+    # This sub-build runs without the vcpkg toolchain. Use the parent's zlib
+    # instead of linking both OpenCV's static copy and the DLL import library.
+    list(APPEND extra -DBUILD_ZLIB=OFF -DCMAKE_REQUIRE_FIND_PACKAGE_ZLIB=ON
+         "-DZLIB_INCLUDE_DIR:PATH=${moon_zlib_include}"
+         "-DZLIB_LIBRARY:FILEPATH=${moon_zlib_library}")
 else()
     set(moon_fp -ffp-contract=off)
     set(moon_cxx "${moon_fp}")
