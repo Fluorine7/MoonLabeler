@@ -128,7 +128,9 @@ inline void testProject(const moon::Project &demo) {
     p.calibrate(camera,{{"method","manual"}});
     const QJsonObject polygon{{"kind","polygon"},{"points",QJsonArray{pair({8,8}),pair({40,8}),pair({8,40})}}};
     const QJsonObject paint{{"kind","paint"},{"points",QJsonArray{pair({20,40}),pair({60,40})}},{"radius",5}};
-    const QJsonObject erase{{"kind","erase"},{"points",QJsonArray{pair({40,40})}},{"radius",2}};
+    // A single QJsonArray in braces can invoke the copy constructor on MSVC.
+    // Wrap the coordinate in a value so the stroke remains [[x,y]].
+    const QJsonObject erase{{"kind","erase"},{"points",QJsonArray{QJsonValue(pair({40,40}))}},{"radius",2}};
     p.json["recognition_mask"] = QJsonObject{{"enabled",true},{"operations",QJsonArray{polygon,paint,erase}}};
     const auto m = p.mask();
     QCOMPARE(m.format(),QImage::Format_Grayscale8);
@@ -136,6 +138,11 @@ inline void testProject(const moon::Project &demo) {
     QCOMPARE(m.constScanLine(40)[25],0);
     QCOMPARE(m.constScanLine(40)[40],255);
     QCOMPARE(p.mask(3).constScanLine(40)[40],0);
+    auto invalid=p;
+    auto flat=erase;
+    flat["points"]=pair({40,40});
+    invalid.json["recognition_mask"]=QJsonObject{{"enabled",true},{"operations",QJsonArray{flat}}};
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error,invalid.mask());
     const auto path = dir.filePath("工程.moonlabel");
     p.save(path);
     auto restored = Project::load(path);

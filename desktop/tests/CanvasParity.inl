@@ -303,7 +303,7 @@ inline void continuousNavigation(const moon::Scene &source) {
     // With no text job to trigger another paint, the first settled frame
     // must already contain a native-resolution mask on high-DPI displays.
     canvas.setShowLabels(false);
-    const QJsonObject spot{{"kind","paint"},{"radius",19.5},{"points",QJsonArray{pair({400,400})}}};
+    const QJsonObject spot{{"kind","paint"},{"radius",19.5},{"points",QJsonArray{QJsonValue(pair({400,400}))}}};
     project.json["recognition_mask"]=QJsonObject{{"operations",QJsonArray{spot}}};
     canvas.refresh(false);
     wheel(&canvas,15);

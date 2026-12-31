@@ -89,7 +89,7 @@ inline void testRegistration(const moon::Project &demo, const moon::Catalog &cat
     const auto original=rings.image.copy();
     QCOMPARE(craters(rings,makeTask().get()).size(),2);
     for (int x:{130,165}) {
-        QJsonObject exclusion{{"kind","paint"},{"points",QJsonArray{QJsonArray{x,180}}},{"radius",8}};
+        QJsonObject exclusion{{"kind","paint"},{"points",QJsonArray{QJsonValue(QJsonArray{x,180})}},{"radius",8}};
         rings.json["recognition_mask"]=QJsonObject{{"enabled",true},{"operations",QJsonArray{exclusion}}};
         const auto circles=craters(rings,makeTask().get());
         QCOMPARE(circles.size(),1);
@@ -106,7 +106,7 @@ inline void testRegistration(const moon::Project &demo, const moon::Catalog &cat
     fresh.image=atlas(geometry,1600).mirrored(true,false).copy(0,0,1599,1600);
 #endif
     fresh.json["utc"]=demo.json["utc"];
-    QJsonObject stroke{{"kind","paint"},{"points",QJsonArray{QJsonArray{500,750}}},{"radius",65}};
+    QJsonObject stroke{{"kind","paint"},{"points",QJsonArray{QJsonValue(QJsonArray{500,750})}},{"radius",65}};
     fresh.json["recognition_mask"]=QJsonObject{{"enabled",true},{"operations",QJsonArray{stroke}}};
     auto registered=recognize(fresh,catalog,makeTask().get());
     QVERIFY(registered.report["mirrored"].toBool());

@@ -236,7 +236,7 @@ inline void captionActions(moon::Project project, moon::Scene scene) {
     QVERIFY(found!=scene.labels.cend());
     const auto label=*found;
     const auto pixel=label.bounds.center();
-    const QJsonObject brush{{"kind","paint"},{"radius",60},{"points",QJsonArray{pair(pixel)}}};
+    const QJsonObject brush{{"kind","paint"},{"radius",60},{"points",QJsonArray{QJsonValue(pair(pixel))}}};
     project.json["recognition_mask"]=QJsonObject{{"operations",QJsonArray{brush}}};
     Canvas c;
     c.resize(640,480);
@@ -348,7 +348,12 @@ inline void drawing(moon::Canvas &c) {
     mouse(c,QEvent::MouseButtonPress,start);
     mouse(c,QEvent::MouseButtonRelease,start);
     QCOMPARE(strokes.count(),2);
-    QCOMPARE(strokes.last().first().toJsonObject()["kind"].toString(),QString("erase"));
+    const auto erased=strokes.last().first().toJsonObject();
+    QCOMPARE(erased["kind"].toString(),QString("erase"));
+    const auto single=erased["points"].toArray();
+    QCOMPARE(single.size(),1);
+    QCOMPARE(single.first().toArray().size(),2);
+    QVERIFY(QLineF(moon::point(single.first()),QPointF(200,270)).length()<.001);
     c.setTool(Tool::Polygon);
     for (auto pt : {start,end,c.viewPoint({200,420})}) {
         mouse(c,QEvent::MouseButtonPress,pt);
